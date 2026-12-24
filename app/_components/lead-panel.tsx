@@ -402,6 +402,9 @@ function Pipeline({ d, sequences, act }: { d: ProjectDetail; sequences: Sequence
   const poc = d.contacts.find((c) => c.is_poc) ?? null;
   const [contact, setContact] = useState<number | "">(poc?.id ?? d.contacts[0]?.id ?? "");
   const [seq, setSeq] = useState<number | "">(sequences[0]?.id ?? "");
+  const plan = sequences.find((s) => s.id === seq)?.plan ?? [];
+  const [channels, setChannels] = useState<Channel[]>(plan.map((s) => s.channel));
+  useEffect(() => { setChannels((sequences.find((s) => s.id === seq)?.plan ?? []).map((s) => s.channel)); }, [seq, sequences]);
   const [startOn, setStartOn] = useState(today());
   const [, start] = useTransition();
   const active = d.enrollments.filter((e) => e.status === "active");
@@ -446,7 +449,7 @@ function Pipeline({ d, sequences, act }: { d: ProjectDetail; sequences: Sequence
           </div>
         ))}
         {sequences.length ? (
-          <form className="field" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (seq) void act(() => startSequence(p.id, contact || null, Number(seq), startOn), "Sequence started · steps are in Outreach"); }}>
+          <form className="field" style={{ gap: 8 }} onSubmit={(e) => { e.preventDefault(); if (seq) void act(() => startSequence(p.id, contact || null, Number(seq), startOn, channels), "Sequence started · steps are in Outreach"); }}>
             <select className="select" value={contact} onChange={(e) => setContact(e.target.value ? Number(e.target.value) : "")} aria-label="Person">
               <option value="">No person yet</option>
               {d.contacts.map((c) => <option key={c.id} value={c.id}>{c.is_poc ? "★ " : ""}{c.name ?? (c.x ? `@${c.x}` : c.github ?? c.email)}{c.role ? ` · ${c.role}` : ""}</option>)}
@@ -454,7 +457,7 @@ function Pipeline({ d, sequences, act }: { d: ProjectDetail; sequences: Sequence
             <select className="select" value={seq} onChange={(e) => setSeq(Number(e.target.value))} aria-label="Sequence">
               {sequences.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.steps} steps</option>)}
             </select>
-            <ChannelPlan plan={sequences.find((s) => s.id === seq)?.plan ?? []} person={d.contacts.find((c) => c.id === contact) ?? null} startOn={startOn} />
+            <ChannelPlan plan={plan} channels={channels} onChange={setChannels} person={d.contacts.find((c) => c.id === contact) ?? null} startOn={startOn} />
             <div className="row-2">
               <input className="input" type="date" value={startOn} onChange={(e) => setStartOn(e.target.value)} aria-label="Start on" />
               <button className="btn primary sm" style={{ height: 32 }} disabled={!seq}>Start sequence</button>
@@ -472,39 +475,68 @@ function Pipeline({ d, sequences, act }: { d: ProjectDetail; sequences: Sequence
   );
 }
 
-/** Which platform each step goes out on, when, and whether we can reach the chosen person there. */
-function ChannelPlan({ plan, person, startOn }: { plan: { day: number; channel: Channel }[]; person: ContactRow | null; startOn: string }) {
-  if (!plan.length) return null;
-  const handle = (ch: Channel): string | null => {
-    if (!person) return null;
-    if (ch === "x") return person.x ? `@${person.x}` : null;
-    if (ch === "email") return person.email;
-    if (ch === "telegram") return person.telegram ? `t.me/${person.telegram}` : null;
-    if (ch === "linkedin") return person.url?.includes("linkedin.com") ? "LinkedIn profile" : null;
-    return "your call";
-  };
-  const channels = [...new Set(plan.map((s) => s.channel))];
-  const missing = person ? channels.filter((ch) => ch !== "call" && !handle(ch)) : [];
+const PICKABLE: Channel[] = ["email", "x", "telegram", "linkedin", "call"];
+
+/** Where we can reach this person on a platform, or null when we don't know them there. */
+function handleOn(ch: Channel, person: ContactRow | null): string | null {
+  if (!person) return null;
+  if (ch === "x") return person.x ? `@${person.x}` : null;
+  if (ch === "email") return person.email;
+  if (ch === "telegram") return person.telegram ? `t.me/${person.telegram}` : null;
+  if (ch === "linkedin") return person.url?.includes("linkedin.com") ? "LinkedIn profile" : null;
+  return "your call";
+}
+
+/**
+ * The platform each step goes out on, chosen by you: as the sequence plans it, all on one platform,
+ * or whatever reaches this person. Each step can also be changed on its own.
+ */
+function ChannelPlan({ plan, channels, onChange, person, startOn }: {
+  plan: { day: number; channel: Channel }[]; channels: Channel[]; onChange: (c: Channel[]) => void; person: ContactRow | null; startOn: string;
+}) {
+  if (!plan.length || channels.length !== plan.length) return null;
+  const planned = plan.map((s) => s.channel);
+  const same = (a: Channel[]) => a.every((c, i) => c === channels[i]);
+  const reachable = PICKABLE.filter((c) => c !== "call" && handleOn(c, person));
+  const best = planned.map((c) => (handleOn(c, person) || c === "call" || !reachable.length ? c : reachable[0]));
+  const modes: { label: string; value: Channel[]; title: string }[] = [
+    { label: "As planned", value: planned, title: "The platforms the sequence was written for" },
+    ...(person && reachable.length && !best.every((c, i) => c === planned[i]) ? [{ label: "Reachable", value: best, title: "Swap steps we can't deliver to a platform this person is on" }] : []),
+    ...(["email", "x", "telegram", "linkedin"] as Channel[]).map((c) => ({ label: `All ${CHANNEL_LABELS[c]}`, value: plan.map(() => c), title: `Send every step via ${CHANNEL_LABELS[c]}` })),
+  ];
   const dateOf = (day: number) => {
     const t = Date.parse(`${startOn || today()}T00:00:00Z`) + day * 86_400_000;
     return Number.isNaN(t) ? "" : shortDate(new Date(t).toISOString());
   };
+  const used = [...new Set(channels)];
+  const missing = person ? used.filter((ch) => ch !== "call" && !handleOn(ch, person)) : [];
   return (
     <div className="plan">
-      <div className="plan-head">Platforms: <b>{channels.map((c) => CHANNEL_LABELS[c]).join(", ")}</b></div>
+      <div className="plan-head">Send via</div>
+      <div className="modes" role="group" aria-label="Outreach mode">
+        {modes.map((m) => (
+          <button type="button" key={m.label} aria-pressed={same(m.value)} title={m.title} onClick={() => onChange(m.value)}>{m.label}</button>
+        ))}
+      </div>
       <ol>
         {plan.map((s, i) => {
-          const h = handle(s.channel);
+          const ch = channels[i];
+          const h = handleOn(ch, person);
           return (
             <li key={i} className={person && !h ? "gap" : undefined}>
-              <span className="ch"><ChannelIcon channel={s.channel} /> {CHANNEL_LABELS[s.channel]}</span>
+              <label className="ch-pick">
+                <ChannelIcon channel={ch} />
+                <select value={ch} onChange={(e) => onChange(channels.map((c, k) => (k === i ? (e.target.value as Channel) : c)))} aria-label={`Platform for step ${i + 1}`}>
+                  {PICKABLE.map((c) => <option key={c} value={c}>{CHANNEL_LABELS[c]}</option>)}
+                </select>
+              </label>
               <span className="when" title={`Day ${s.day} of the sequence`}>{dateOf(s.day)}</span>
-              <span className="to">{!person ? "pick a person" : h ?? `no ${CHANNEL_LABELS[s.channel]} yet`}</span>
+              <span className="to">{!person ? "pick a person" : h ?? `no ${CHANNEL_LABELS[ch]} yet`}</span>
             </li>
           );
         })}
       </ol>
-      {missing.length ? <p className="help" style={{ margin: "6px 0 0" }}>Add their {missing.map((c) => CHANNEL_LABELS[c]).join(" and ")} in People, or that step's draft will wait for you to find them.</p> : null}
+      {missing.length ? <p className="help" style={{ margin: "6px 0 0" }}>Add their {missing.map((c) => CHANNEL_LABELS[c]).join(" and ")} in People{reachable.length ? `, or pick “Reachable”` : ""}. Otherwise those steps wait for you to find them.</p> : null}
     </div>
   );
 }

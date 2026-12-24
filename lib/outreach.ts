@@ -13,8 +13,8 @@ export const DEFAULT_SEQUENCES: { name: string; steps: SequenceStep[] }[] = [
   {
     name: "Founder · 4 touches",
     steps: [
-      { day: 0, channel: "x", body: "Hey {{first_name}}, been following {{project}}. {{trigger_sentence}} We've audited {{similar}} at {{firm}}. Happy to share what we usually find in {{stack}} code at this stage, if useful?" },
-      { day: 3, channel: "email", subject: "{{project}}: security review before {{milestone}}", body: "Hi {{first_name}},\n\n{{trigger_sentence}} Teams at this point usually want a review that covers the new code before it reaches users.\n\n{{firm}} has reviewed {{similar}}, mostly {{stack}}. A focused review usually takes 2–4 weeks.\n\nWorth a 20-minute call to scope it?\n\n{{sender}}" },
+      { day: 0, channel: "email", subject: "{{project}}: security review before {{milestone}}", body: "Hi {{first_name}},\n\nBeen following {{project}}. {{trigger_sentence}} Teams at this point usually want a review that covers the new code before it reaches users.\n\n{{firm}} has reviewed {{similar}}, mostly {{stack}}. A focused review usually takes 2–4 weeks.\n\nWorth a 20-minute call to scope it?\n\n{{sender}}" },
+      { day: 3, channel: "x", body: "Hey {{first_name}}, dropped you an email about a security review for {{project}}. We've audited {{similar}} at {{firm}}. Happy to share what we usually find in {{stack}} code at this stage, if useful?" },
       { day: 7, channel: "telegram", body: "Hi {{first_name}}, {{sender}} from {{firm}} here. Following up on {{project}}: happy to do a quick scoping call or send our pre-launch checklist. Which is easier?" },
       { day: 14, channel: "email", subject: "Closing the loop on {{project}}", body: "Hi {{first_name}},\n\nI'll stop here so I don't crowd your inbox. If a review for {{project}} comes up later, just reply here and I'll get a slot sorted quickly.\n\n{{sender}}" },
     ],
@@ -29,8 +29,25 @@ export const DEFAULT_SEQUENCES: { name: string; steps: SequenceStep[] }[] = [
   },
 ];
 
+/** Earlier built-in versions: a saved sequence still exactly like one of these is upgraded to the current default. */
+const SUPERSEDED: { name: string; steps: SequenceStep[] }[] = [
+  {
+    name: "Founder · 4 touches",
+    steps: [
+      { day: 0, channel: "x", body: "Hey {{first_name}}, been following {{project}}. {{trigger_sentence}} We've audited {{similar}} at {{firm}}. Happy to share what we usually find in {{stack}} code at this stage, if useful?" },
+      { day: 3, channel: "email", subject: "{{project}}: security review before {{milestone}}", body: "Hi {{first_name}},\n\n{{trigger_sentence}} Teams at this point usually want a review that covers the new code before it reaches users.\n\n{{firm}} has reviewed {{similar}}, mostly {{stack}}. A focused review usually takes 2–4 weeks.\n\nWorth a 20-minute call to scope it?\n\n{{sender}}" },
+      { day: 7, channel: "telegram", body: "Hi {{first_name}}, {{sender}} from {{firm}} here. Following up on {{project}}: happy to do a quick scoping call or send our pre-launch checklist. Which is easier?" },
+      { day: 14, channel: "email", subject: "Closing the loop on {{project}}", body: "Hi {{first_name}},\n\nI'll stop here so I don't crowd your inbox. If a review for {{project}} comes up later, just reply here and I'll get a slot sorted quickly.\n\n{{sender}}" },
+    ],
+  },
+];
+
 export async function ensureDefaultSequences() {
   const conn = await db();
+  for (const old of SUPERSEDED) {
+    const now = DEFAULT_SEQUENCES.find((d) => d.name === old.name);
+    if (now) await conn.query(`update sequences set steps = $1::jsonb where name = $2 and steps = $3::jsonb`, [JSON.stringify(now.steps), old.name, JSON.stringify(old.steps)]);
+  }
   const [row] = await conn.query<{ n: number }>(`select count(*)::int as n from sequences`);
   if ((row?.n ?? 0) > 0) return;
   for (const s of DEFAULT_SEQUENCES) {
@@ -92,7 +109,8 @@ export function render(text: string, vars: TemplateVars): string {
   return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => vars[k] ?? "").replace(/[ \t]+([.,!?])/g, "$1");
 }
 
-export async function enroll(projectId: number, contactId: number | null, sequenceId: number, startOn?: string) {
+/** Start a sequence. `channels` overrides the platform of each step (same order as the steps). */
+export async function enroll(projectId: number, contactId: number | null, sequenceId: number, startOn?: string, channels?: Channel[]) {
   const conn = await db();
   const [p] = await conn.query<ProjectRow>(`select * from projects where id = $1`, [projectId]);
   const [s] = await conn.query<SequenceRow>(`select * from sequences where id = $1`, [sequenceId]);
@@ -106,9 +124,12 @@ export async function enroll(projectId: number, contactId: number | null, sequen
     [projectId, c?.id ?? null, s.id, s.name, iso(start)]);
   for (const [i, step] of s.steps.entries()) {
     const due = new Date(start.getTime() + step.day * 86_400_000);
+    const channel = channels?.[i] ?? step.channel;
+    // Email needs a subject even when the step was written for a DM; DMs never carry one.
+    const subject = channel === "email" ? (step.subject ?? "{{project}} × {{firm}}") : null;
     await conn.query(
       `insert into tasks (enrollment_id, step, steps_total, channel, due, subject, body) values ($1, $2, $3, $4, $5::date, $6, $7)`,
-      [e.id, i + 1, s.steps.length, step.channel, iso(due), step.subject ? render(step.subject, vars) : null, render(step.body, vars)]);
+      [e.id, i + 1, s.steps.length, channel, iso(due), subject ? render(subject, vars) : null, render(step.body, vars)]);
   }
   await conn.query(`update projects set crm_stage = case when crm_stage in ('new','researching') then 'researching' else crm_stage end where id = $1`, [projectId]);
   await logActivity(projectId, "sequence", `Started "${s.name}"${c?.name ? ` with ${c.name}` : ""}`);

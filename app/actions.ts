@@ -8,7 +8,7 @@ import { assertUser } from "@/lib/session.ts";
 import { db } from "@/lib/db.ts";
 import {
   CRM_LABELS, CRM_STAGES, getSettings, logActivity, projectDetail, setSetting, upsertContacts,
-  type AppSettings, type CrmStage, type SequenceStep,
+  type AppSettings, type Channel, type CrmStage, type SequenceStep,
 } from "@/lib/store.ts";
 import { rescore, rescoreAll } from "@/lib/scoring.ts";
 import { scanProject } from "@/lib/scanning.ts";
@@ -151,9 +151,12 @@ export async function deleteContact(projectId: number, contactId: number) {
 
 /* ---------------------------------------------------------------- outreach */
 
-export async function startSequence(projectId: number, contactId: number | null, sequenceId: number, startOn: string) {
+const CHANNELS = new Set(["x", "email", "telegram", "linkedin", "call"]);
+
+export async function startSequence(projectId: number, contactId: number | null, sequenceId: number, startOn: string, channels?: string[]) {
   await assertUser();
-  await enroll(projectId, contactId, sequenceId, startOn || undefined);
+  const picked = channels?.every((c) => CHANNELS.has(c)) ? (channels as Channel[]) : undefined;
+  await enroll(projectId, contactId, sequenceId, startOn || undefined, picked);
   refresh();
 }
 
