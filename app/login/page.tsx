@@ -10,7 +10,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   const { next, password } = await searchParams;
   const passkeys = await hasPasskeys();
   return (
-    <main className="login-wrap">
+    <main className="login-wrap" data-theme="dark">
+      <RadarWallpaper />
       <div className="login">
         <Logo size={34} />
         <h1>Audit Radar</h1>
@@ -19,5 +20,43 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
         <LoginForm next={next ?? "/"} secondary={passkeys} />
       </div>
     </main>
+  );
+}
+
+const BLIPS: [number, number, number][] = [
+  [212, -148, 0.4], [-305, -92, 1.9], [-140, 236, 3.1], [366, 188, 2.4], [92, 352, 0.9], [-420, 300, 3.6], [470, -330, 1.4],
+];
+
+function RadarWallpaper() {
+  const rings = [90, 180, 270, 360, 450, 540, 630, 720];
+  return (
+    <div className="radar" aria-hidden="true">
+      <svg viewBox="-800 -500 1600 1000" preserveAspectRatio="xMidYMid slice">
+        <defs>
+          <radialGradient id="radar-glow">
+            <stop offset="0" stopColor="#b5f23d" stopOpacity="0.07" />
+            <stop offset="1" stopColor="#b5f23d" stopOpacity="0" />
+          </radialGradient>
+        </defs>
+        <circle r="720" fill="url(#radar-glow)" />
+        <g fill="none" stroke="#b5f23d">
+          {rings.map((r, i) => <circle key={r} r={r} strokeOpacity={i % 2 ? 0.05 : 0.09} />)}
+          <line x1="-800" x2="800" strokeOpacity="0.06" />
+          <line y1="-800" y2="800" strokeOpacity="0.06" />
+          <line x1="-566" y1="-566" x2="566" y2="566" strokeOpacity="0.035" />
+          <line x1="-566" y1="566" x2="566" y2="-566" strokeOpacity="0.035" />
+          {Array.from({ length: 72 }, (_, i) => {
+            const a = (i * 5 * Math.PI) / 180, long = i % 3 === 0;
+            const r1 = 720, r2 = long ? 700 : 710;
+            return <line key={i} x1={r1 * Math.cos(a)} y1={r1 * Math.sin(a)} x2={r2 * Math.cos(a)} y2={r2 * Math.sin(a)} strokeOpacity="0.12" />;
+          })}
+        </g>
+        {BLIPS.map(([x, y, d], i) => (
+          <circle key={i} className="blip" cx={x} cy={y} r="3.5" style={{ animationDelay: `${d}s` }} />
+        ))}
+      </svg>
+      <div className="radar-sweep" />
+      <div className="radar-vignette" />
+    </div>
   );
 }

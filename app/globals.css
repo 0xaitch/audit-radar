@@ -1,6 +1,6 @@
 /* Audit Radar: one stylesheet, role tokens. Dark is the default; light is its own selected set (not a flip). */
 
-:root, :root[data-theme="dark"] {
+:root, :root[data-theme="dark"], .login-wrap[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0b0d10;
   --surface: #111418;
@@ -433,12 +433,35 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 /* ---------------------------------------------------------------- login */
 
 .login-wrap {
+  position: relative; overflow: hidden; isolation: isolate;
   min-height: 100vh; display: grid; place-items: center; padding: 24px;
-  background: radial-gradient(ellipse 60% 50% at 50% 40%, var(--accent-soft), transparent 70%), var(--bg);
+  background: #050607; color: var(--ink);
+}
+/* Radar wallpaper: always dark, a step below the app's own background. */
+.radar { position: absolute; inset: 0; z-index: -1; pointer-events: none; }
+.radar svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.radar-sweep {
+  position: absolute; left: 50%; top: 50%; width: 150vmax; height: 150vmax;
+  margin: -75vmax 0 0 -75vmax; border-radius: 50%;
+  background: conic-gradient(from 0deg, rgba(181, 242, 61, 0.13), rgba(181, 242, 61, 0.03) 40deg, transparent 75deg);
+  animation: radar-spin 6s linear infinite;
+}
+.radar-vignette {
+  position: absolute; inset: 0;
+  background: radial-gradient(ellipse at center, transparent 30%, rgba(3, 4, 5, 0.85) 100%);
+}
+.radar .blip { fill: #b5f23d; opacity: 0; animation: blip 6s ease-out infinite; }
+@keyframes radar-spin { to { transform: rotate(360deg); } }
+@keyframes blip { 0% { opacity: 0.9; } 60% { opacity: 0.08; } 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .radar-sweep { animation: none; }
+  .radar .blip { animation: none; opacity: 0.35; }
 }
 .login {
-  width: 100%; max-width: 360px; background: var(--surface); border: 1px solid var(--line);
-  border-radius: 14px; box-shadow: var(--shadow-pop); padding: 28px;
+  width: 100%; max-width: 360px; background: color-mix(in srgb, var(--surface) 88%, transparent);
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+  border: 1px solid var(--line);
+  border-radius: 14px; box-shadow: var(--shadow-pop), 0 0 0 1px rgba(181, 242, 61, 0.04); padding: 28px;
 }
 .login h1 { margin: 16px 0 4px; font-size: 19px; font-weight: 650; letter-spacing: -0.02em; }
 .login p { margin: 0 0 20px; color: var(--ink-2); }
