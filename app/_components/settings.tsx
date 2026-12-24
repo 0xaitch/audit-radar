@@ -6,10 +6,12 @@ import { BANDS, DEFAULT_RUBRIC, type RubricSettings } from "@/lib/rubric.ts";
 import { saveSettings } from "../actions.ts";
 import { ago, money } from "./format.ts";
 import { toast } from "./toast.tsx";
+import { Passkeys } from "./passkeys.tsx";
+import type { Passkey } from "@/lib/passkeys.ts";
 
 type Run = { id: number; started_at: string; finished_at: string | null; stats: Record<string, number>; error: string | null };
 
-export function SettingsForms({ settings, builtInClients, builtInIncumbents, runs }: { settings: AppSettings; builtInClients: number; builtInIncumbents: string[]; runs: Run[] }) {
+export function SettingsForms({ settings, builtInClients, builtInIncumbents, runs, passkeys }: { settings: AppSettings; builtInClients: number; builtInIncumbents: string[]; runs: Run[]; passkeys: Passkey[] }) {
   return (
     <>
       <div className="page-head">
@@ -24,6 +26,7 @@ export function SettingsForms({ settings, builtInClients, builtInIncumbents, run
           <Sender initial={settings.sender} />
         </div>
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          <Passkeys initial={passkeys} />
           <Firm initial={settings.firm} />
           <Lists clients={settings.extraClients} incumbents={settings.extraIncumbents} builtInClients={builtInClients} builtInIncumbents={builtInIncumbents} />
           <Runs runs={runs} />

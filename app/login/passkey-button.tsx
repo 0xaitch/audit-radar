@@ -1,0 +1,49 @@
+"use client";
+
+import { useEffect, useState } from "react";
+import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
+import { passkeyLoginFinish, passkeyLoginStart } from "../passkey-actions.ts";
+import { Fingerprint } from "../_components/icons.tsx";
+
+/** "Sign in with Windows Hello": one touch instead of the password, once a passkey is set up. */
+export function PasskeyButton({ next, auto }: { next: string; auto: boolean }) {
+  const [supported, setSupported] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const go = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const start = await passkeyLoginStart();
+      if ("error" in start) { setError(start.error ?? null); return; }
+      const response = await startAuthentication({ optionsJSON: start.options });
+      const r = await passkeyLoginFinish(response);
+      if (r.ok) window.location.assign(next.startsWith("/") && !next.startsWith("//") ? next : "/");
+      else setError(r.error ?? "Sign-in failed");
+    } catch (e) {
+      const name = (e as Error).name;
+      setError(name === "NotAllowedError" || name === "AbortError" ? "Cancelled. Try again or use the password." : (e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  useEffect(() => {
+    const ok = browserSupportsWebAuthn();
+    setSupported(ok);
+    if (ok && auto) void go(); // straight to Windows Hello when a passkey exists
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  if (!supported) return null;
+  return (
+    <>
+      <button type="button" className="btn primary" style={{ width: "100%", height: 40 }} onClick={go} disabled={busy}>
+        {busy ? <span className="spinner" /> : <Fingerprint />} Sign in with Windows Hello
+      </button>
+      {error ? <div className="err" role="alert">{error}</div> : null}
+      <div className="or"><span>or use the password</span></div>
+    </>
+  );
+}

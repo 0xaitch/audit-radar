@@ -47,3 +47,30 @@ function timingSafe(a: string, b: string): boolean {
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
   return diff === 0;
 }
+
+/* ---------------------------------------------------------------- passkey challenges */
+
+export const CHALLENGE_COOKIE = "ar_challenge";
+const CHALLENGE_TTL = 5 * 60_000;
+
+/** A passkey challenge in a signed, 5-minute cookie: the server needs no table to remember it. */
+export async function sealChallenge(challenge: string, purpose: "login" | "register"): Promise<string> {
+  const exp = Date.now() + CHALLENGE_TTL;
+  const body = `${purpose}.${exp}.${challenge}`;
+  const sig = await crypto.subtle.sign("HMAC", await key(), enc.encode(`challenge:${body}`));
+  return `${body}.${b64(sig)}`;
+}
+
+export async function openChallenge(sealed: string | undefined, purpose: "login" | "register"): Promise<string | null> {
+  if (!sealed) return null;
+  const i = sealed.lastIndexOf(".");
+  const body = sealed.slice(0, i), sig = sealed.slice(i + 1);
+  const [p, exp, ...rest] = body.split(".");
+  if (p !== purpose || !/^\d+$/.test(exp ?? "") || Number(exp) < Date.now()) return null;
+  try {
+    const expected = b64(await crypto.subtle.sign("HMAC", await key(), enc.encode(`challenge:${body}`)));
+    return timingSafe(expected, sig) ? rest.join(".") : null;
+  } catch {
+    return null;
+  }
+}

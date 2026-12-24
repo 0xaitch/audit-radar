@@ -32,7 +32,7 @@ export async function login(_: unknown, form: FormData): Promise<{ error?: strin
 
 export async function logout() {
   (await cookies()).delete(COOKIE);
-  redirect("/login");
+  redirect("/login?password"); // don't pop Windows Hello right after signing out
 }
 
 /* ---------------------------------------------------------------- leads */

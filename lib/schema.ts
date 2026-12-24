@@ -138,4 +138,15 @@ export const SCHEMA: string[][] = [
       primary key (norm, auditor, url)
     )`,
   ],
+  [
+    `create table if not exists passkeys (
+      id text primary key,                     -- credential id (base64url)
+      public_key text not null,                -- COSE public key (base64url); nothing secret
+      counter bigint not null default 0,
+      transports text[] not null default '{}',
+      name text not null,
+      created_at timestamptz not null default now(),
+      last_used_at timestamptz
+    )`,
+  ],
 ];

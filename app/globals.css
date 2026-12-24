@@ -409,3 +409,9 @@ table.grid { width: 100%; border-collapse: separate; border-spacing: 0; min-widt
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
 }
+
+.or { display: flex; align-items: center; gap: 10px; margin: 16px 0 12px; color: var(--ink-3); font-size: 12px; }
+.or::before, .or::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.passkey { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.passkey:last-child { border-bottom: 0; }
+.passkey .icon { width: 32px; height: 32px; border-radius: 8px; background: var(--surface-hover); display: grid; place-items: center; color: var(--ink-2); flex: none; }

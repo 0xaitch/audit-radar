@@ -61,3 +61,5 @@ export function ChannelIcon({ channel, size = 13 }: { channel: string; size?: nu
   if (channel === "linkedin") return <LinkedIn size={size - 1} />;
   return <Phone size={size} />;
 }
+export const Fingerprint = (p: P) => <S {...p}><path d="M4.2 3.6A5.5 5.5 0 0 1 13.5 8v1.2M2.5 6.2A5.5 5.5 0 0 0 2.5 8v2M5.5 13.6c.7-1.4 1-3 1-4.6a1.5 1.5 0 0 1 3 0c0 2-.4 3.8-1.2 5.4M11 12.8c.4-1.2.6-2.5.6-3.8a3.6 3.6 0 0 0-7.2 0c0 1.2-.2 2.3-.6 3.3" /></S>;
+export const Key = (p: P) => <S {...p}><circle cx="5" cy="11" r="3" /><path d="M7.2 8.8 13.5 2.5M11 5l2 2M12.5 3.5l1.5 1.5" /></S>;
