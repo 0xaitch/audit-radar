@@ -1,4 +1,5 @@
 name: Collect leads
+# Daily lead collection; can also be started by hand from the Actions tab.
 
 on:
   schedule:
