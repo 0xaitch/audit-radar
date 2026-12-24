@@ -536,6 +536,7 @@ function ChannelPlan({ plan, channels, onChange, person, startOn }: {
           );
         })}
       </ol>
+      {plan.some((st, i) => st.channel === "email" && ["x", "telegram", "linkedin"].includes(channels[i])) ? <p className="help" style={{ margin: "6px 0 0" }}>Email steps sent as a DM get a short DM version of the draft.</p> : null}
       {missing.length ? <p className="help" style={{ margin: "6px 0 0" }}>Add their {missing.map((c) => CHANNEL_LABELS[c]).join(" and ")} in People{reachable.length ? `, or pick “Reachable”` : ""}. Otherwise those steps wait for you to find them.</p> : null}
     </div>
   );

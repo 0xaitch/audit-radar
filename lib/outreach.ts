@@ -9,20 +9,21 @@ import { getSettings, logActivity, type Channel, type ContactRow, type ProjectRo
  * step yourself and mark it done. A reply stops the rest of the sequence.
  */
 
-export const DEFAULT_SEQUENCES: { name: string; steps: SequenceStep[] }[] = [
+/** Built-in sequences. `dm` is the hand-written short version used when an email step goes out as a DM. */
+export const DEFAULT_SEQUENCES: { name: string; steps: (SequenceStep & { dm?: string })[] }[] = [
   {
     name: "Founder · 4 touches",
     steps: [
-      { day: 0, channel: "email", subject: "{{project}}: security review before {{milestone}}", body: "Hi {{first_name}},\n\nBeen following {{project}}. {{trigger_sentence}} Teams at this point usually want a review that covers the new code before it reaches users.\n\n{{firm}} has reviewed {{similar}}, mostly {{stack}}. A focused review usually takes 2–4 weeks.\n\nWorth a 20-minute call to scope it?\n\n{{sender}}" },
+      { day: 0, channel: "email", subject: "{{project}}: security review before {{milestone}}", body: "Hi {{first_name}},\n\nBeen following {{project}}. {{trigger_sentence}} Teams at this point usually want a review that covers the new code before it reaches users.\n\n{{firm}} has reviewed {{similar}}, mostly {{stack}}. A focused review usually takes 2–4 weeks.\n\nWorth a 20-minute call to scope it?\n\n{{sender}}", dm: "Hey {{first_name}}, been following {{project}}. {{trigger_sentence}} We've audited {{similar}} at {{firm}}. Happy to share what we usually find in {{stack}} code at this stage, if useful?" },
       { day: 3, channel: "x", body: "Hey {{first_name}}, dropped you an email about a security review for {{project}}. We've audited {{similar}} at {{firm}}. Happy to share what we usually find in {{stack}} code at this stage, if useful?" },
       { day: 7, channel: "telegram", body: "Hi {{first_name}}, {{sender}} from {{firm}} here. Following up on {{project}}: happy to do a quick scoping call or send our pre-launch checklist. Which is easier?" },
-      { day: 14, channel: "email", subject: "Closing the loop on {{project}}", body: "Hi {{first_name}},\n\nI'll stop here so I don't crowd your inbox. If a review for {{project}} comes up later, just reply here and I'll get a slot sorted quickly.\n\n{{sender}}" },
+      { day: 14, channel: "email", subject: "Closing the loop on {{project}}", body: "Hi {{first_name}},\n\nI'll stop here so I don't crowd your inbox. If a review for {{project}} comes up later, just reply here and I'll get a slot sorted quickly.\n\n{{sender}}", dm: "Hi {{first_name}}, last note from me on {{project}}. If a security review comes up later, just message me here and I'll get a slot sorted quickly." },
     ],
   },
   {
     name: "Re-audit · existing code",
     steps: [
-      { day: 0, channel: "email", subject: "{{project}}: {{since_audit}} commits since the last audit", body: "Hi {{first_name}},\n\n{{project}} has had {{since_audit}} commits since its last public audit{{audit_by}}. That's usually enough new surface to want a delta review before the next release.\n\n{{firm}} can scope a delta review from the diff alone. Want me to send an estimate?\n\n{{sender}}" },
+      { day: 0, channel: "email", subject: "{{project}}: {{since_audit}} commits since the last audit", body: "Hi {{first_name}},\n\n{{project}} has had {{since_audit}} commits since its last public audit{{audit_by}}. That's usually enough new surface to want a delta review before the next release.\n\n{{firm}} can scope a delta review from the diff alone. Want me to send an estimate?\n\n{{sender}}", dm: "Hi {{first_name}}, {{project}} has had {{since_audit}} commits since its last public audit{{audit_by}}. {{firm}} can scope a delta review from the diff alone. Want an estimate?" },
       { day: 4, channel: "x", body: "Hi {{first_name}}, sent you a note about a delta review for {{project}}. Happy to scope it from the diff, no call needed." },
       { day: 10, channel: "telegram", body: "Hi {{first_name}}, last nudge from me on {{project}}. If a delta review is on the roadmap, I can hold a slot this month." },
     ],
@@ -105,6 +106,49 @@ function similarClients(p: ProjectRow): string {
   return "LayerZero, 1inch and Royco";
 }
 
+const DM_CHANNELS = new Set<Channel>(["x", "telegram", "linkedin"]);
+/** Hand-written DM versions of the built-in email steps, found by the email's exact text (an edited email falls back to toDm). */
+const BUILT_IN_DM = new Map(DEFAULT_SEQUENCES.flatMap((s) => s.steps).filter((s) => s.dm).map((s) => [s.body, s.dm!] as const));
+const STARTERS = new Set(["been", "saw", "noticed", "teams", "just", "quick", "following", "congrats", "happy", "worth", "sent", "dropped", "we", "we've", "we're", "your", "looks", "thought", "wanted", "following", "closing"]);
+const DM_LIMIT = 280;
+
+/**
+ * Turn an email into a DM: drop the greeting line and the sign-off, keep the opening point and the ask,
+ * and stay under ~280 characters at a sentence boundary.
+ */
+export function toDm(email: string, firstName: string, sender = ""): string {
+  const paras = email.split(/\n\s*\n/).map((p) => p.replace(/\s*\n\s*/g, " ").trim()).filter(Boolean);
+  if (paras.length && /^(hi|hey|hello|dear|gm)\b[^.?!]{0,40},?$/i.test(paras[0])) paras.shift();
+  const signOff = (p: string) => p === sender.trim() || /^(best|thanks|thank you|cheers|regards|all the best|talk soon)\b[^.?!]{0,40}$/i.test(p) || (p.length <= 30 && !/[.?!]$/.test(p));
+  while (paras.length > 1 && signOff(paras[paras.length - 1])) paras.pop();
+  const sentences = paras.join(" ").split(/(?<=[.?!])\s+(?=[A-Z0-9"'“])/).map((x) => x.trim()).filter(Boolean);
+  if (!sentences.length) return email.trim();
+  const ask = [...sentences].reverse().find((x) => x.endsWith("?"));
+  const greet = `Hi ${firstName || "there"}, `;
+  const budget = DM_LIMIT - greet.length - (ask ? ask.length + 1 : 0);
+  const kept: string[] = [];
+  for (const x of sentences) {
+    if (x === ask) break;
+    if (kept.join(" ").length + x.length + 1 > budget && kept.length) break;
+    kept.push(x);
+  }
+  if (ask) kept.push(ask);
+  let out = kept.join(" ");
+  const first = out.split(/\s/)[0] ?? "";
+  if (STARTERS.has(first.toLowerCase()) && first[0] === first[0]?.toUpperCase() && first.slice(1) === first.slice(1).toLowerCase()) out = first[0].toLowerCase() + out.slice(1);
+  out = greet + out;
+  return out.length > DM_LIMIT + 40 ? `${out.slice(0, DM_LIMIT).replace(/\s+\S*$/, "")}…` : out;
+}
+
+/** The draft for a step on the platform it actually goes out on. */
+export function draftFor(step: SequenceStep, channel: Channel, vars: TemplateVars): string {
+  if (step.channel === "email" && DM_CHANNELS.has(channel)) {
+    const dm = BUILT_IN_DM.get(step.body);
+    return dm ? render(dm, vars) : toDm(render(step.body, vars), vars.first_name, vars.sender);
+  }
+  return render(step.body, vars);
+}
+
 export function render(text: string, vars: TemplateVars): string {
   return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => vars[k] ?? "").replace(/[ \t]+([.,!?])/g, "$1");
 }
@@ -129,7 +173,7 @@ export async function enroll(projectId: number, contactId: number | null, sequen
     const subject = channel === "email" ? (step.subject ?? "{{project}} × {{firm}}") : null;
     await conn.query(
       `insert into tasks (enrollment_id, step, steps_total, channel, due, subject, body) values ($1, $2, $3, $4, $5::date, $6, $7)`,
-      [e.id, i + 1, s.steps.length, channel, iso(due), subject ? render(subject, vars) : null, render(step.body, vars)]);
+      [e.id, i + 1, s.steps.length, channel, iso(due), subject ? render(subject, vars) : null, draftFor(step, channel, vars)]);
   }
   await conn.query(`update projects set crm_stage = case when crm_stage in ('new','researching') then 'researching' else crm_stage end where id = $1`, [projectId]);
   await logActivity(projectId, "sequence", `Started "${s.name}"${c?.name ? ` with ${c.name}` : ""}`);
