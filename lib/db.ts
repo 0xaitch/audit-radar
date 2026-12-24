@@ -24,6 +24,7 @@ export function db(): Promise<Db> {
 
 async function open(): Promise<Db> {
   const url = process.env.DATABASE_URL;
+  if (!url && process.env.VERCEL) throw new Error("DATABASE_URL is not set on Vercel. Add the Neon connection string in the project's environment variables.");
   const conn: Db = url ? await neonDb(url) : await localDb();
   await migrate(conn);
   return conn;
