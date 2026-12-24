@@ -175,7 +175,8 @@ export async function collect(opts: CollectOptions = {}) {
       let scanned = 0;
       for (const p of toScan) {
         const r = await scanProject(p.id, "auto");
-        log(r.ok ? `scanned ${p.name}` : `scan failed for ${p.name}: ${r.error}`);
+        // No project names in logs: Action logs of a public repo are readable by anyone.
+        if (!r.ok) log(`scan ${toScan.indexOf(p) + 1}/${toScan.length} failed: ${r.error.replace(p.name, "<project>")}`);
         if (r.ok) scanned++;
       }
       stats.scanned = scanned;
