@@ -8,11 +8,11 @@ const S = ({ size = 16, className, children }: P & { children: React.ReactNode }
 
 export const Logo = ({ size = 22 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 24 24" aria-hidden="true">
-    <rect width="24" height="24" rx="6" fill="var(--ink)" />
-    <circle cx="12" cy="12" r="6.5" fill="none" stroke="var(--surface)" strokeOpacity="0.35" strokeWidth="1.4" />
-    <circle cx="12" cy="12" r="3" fill="none" stroke="var(--surface)" strokeOpacity="0.6" strokeWidth="1.4" />
-    <path d="M12 12 L17.6 7.4" stroke="var(--surface)" strokeWidth="1.6" strokeLinecap="round" />
-    <circle cx="16.4" cy="8.4" r="1.6" fill="#338ced" />
+    <rect width="24" height="24" rx="6" fill="var(--logo-bg)" />
+    <circle cx="12" cy="12" r="6.5" fill="none" stroke="var(--logo-ink)" strokeOpacity="0.35" strokeWidth="1.4" />
+    <circle cx="12" cy="12" r="3" fill="none" stroke="var(--logo-ink)" strokeOpacity="0.6" strokeWidth="1.4" />
+    <path d="M12 12 L17.6 7.4" stroke="var(--logo-ink)" strokeWidth="1.6" strokeLinecap="round" />
+    <circle cx="16.4" cy="8.4" r="1.6" fill="var(--accent)" />
   </svg>
 );
 
@@ -38,7 +38,9 @@ export const LinkedIn = ({ size = 13 }: P) => (
 export const Radar = (p: P) => <S {...p}><circle cx="8" cy="8" r="6" /><circle cx="8" cy="8" r="2.5" /><path d="M8 8l4.2-4.2" /></S>;
 export const Send = (p: P) => <S {...p}><path d="M14.5 1.5 7 9M14.5 1.5 10 14.5 7 9 1.5 6z" /></S>;
 export const Gear = (p: P) => <S {...p}><circle cx="8" cy="8" r="2.2" /><path d="M8 1.5v1.7M8 12.8v1.7M14.5 8h-1.7M3.2 8H1.5M12.6 3.4l-1.2 1.2M4.6 11.4l-1.2 1.2M12.6 12.6l-1.2-1.2M4.6 4.6 3.4 3.4" /></S>;
-export const Chevron = ({ open, ...p }: P & { open?: boolean }) => <S {...p}><path d={open ? "M4 10l4-4 4 4" : "M4 6l4 4 4-4"} /></S>;
+export const Chevron = ({ open, dir, ...p }: P & { open?: boolean; dir?: "left" }) => <S {...p}><path d={dir === "left" ? "M10 4 6 8l4 4" : open ? "M4 10l4-4 4 4" : "M4 6l4 4 4-4"} /></S>;
+export const Sun = (p: P) => <S {...p}><circle cx="8" cy="8" r="3" /><path d="M8 1.5v1.5M8 13v1.5M1.5 8H3M13 8h1.5M3.4 3.4l1 1M11.6 11.6l1 1M3.4 12.6l1-1M11.6 4.4l1-1" /></S>;
+export const Moon = (p: P) => <S {...p}><path d="M13.5 9.5A5.5 5.5 0 0 1 6.5 2.5a5.5 5.5 0 1 0 7 7Z" /></S>;
 export const Sort = ({ dir, ...p }: P & { dir?: "asc" | "desc" }) => (
   <S size={12} {...p}>{dir === "asc" ? <path d="M8 12V4M4.5 7.5 8 4l3.5 3.5" /> : dir === "desc" ? <path d="M8 4v8M4.5 8.5 8 12l3.5-3.5" /> : <path d="M5 6l3-3 3 3M5 10l3 3 3-3" opacity=".5" />}</S>
 );

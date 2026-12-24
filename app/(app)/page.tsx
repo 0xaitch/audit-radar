@@ -1,7 +1,7 @@
 import { db } from "@/lib/db.ts";
 import { listProjects, pocs, type SequenceRow } from "@/lib/store.ts";
-import { tasksDue, ensureDefaultSequences } from "@/lib/outreach.ts";
-import { LeadsSheet, type LeadRow } from "../_components/sheet.tsx";
+import { ensureDefaultSequences } from "@/lib/outreach.ts";
+import { LeadsInbox, type LeadRow } from "../_components/inbox.tsx";
 
 export const dynamic = "force-dynamic";
 // Scans run as server actions from this page and can take a minute.
@@ -10,10 +10,9 @@ export const maxDuration = 180;
 export default async function LeadsPage() {
   await ensureDefaultSequences();
   const conn = await db();
-  const [projects, poc, due, sequences] = await Promise.all([
+  const [projects, poc, sequences] = await Promise.all([
     listProjects(),
     pocs(),
-    tasksDue(0),
     conn.query<SequenceRow>(`select * from sequences order by id`),
   ]);
 
@@ -55,8 +54,8 @@ export default async function LeadsPage() {
     });
   }
   return (
-    <main className="page">
-      <LeadsSheet rows={rows} dueToday={due.length} sequences={sequences.map((s) => ({ id: s.id, name: s.name, steps: s.steps.length }))} />
+    <main className="page-fill">
+      <LeadsInbox rows={rows} sequences={sequences.map((s) => ({ id: s.id, name: s.name, steps: s.steps.length }))} />
     </main>
   );
 }

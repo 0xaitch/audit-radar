@@ -10,15 +10,17 @@ import {
   startSequence, stopSequence, updateLinks,
 } from "../actions.ts";
 import { ago, money, monthYear, shortDate, today } from "./format.ts";
-import { Avatar, BandChip, ScoreMeter } from "./bits.tsx";
-import { Copy, External, Eye, GitHub, Globe, Mail, Plus, Scan, Telegram, Trash, XLogo } from "./icons.tsx";
+import { Avatar, BandDot, ScoreRing } from "./bits.tsx";
+import { Chevron, Copy, External, Eye, GitHub, Globe, Mail, Plus, Scan, Star, Telegram, Trash, XLogo } from "./icons.tsx";
 import { toast } from "./toast.tsx";
-import type { SequenceOption } from "./sheet.tsx";
+import type { SequenceOption } from "./inbox.tsx";
 
 const COPILOT = "https://security-gtm-copilot.vercel.app";
 type Tab = "overview" | "timeline" | "people" | "report";
 
-export function LeadPanel({ id, sequences, onClose }: { id: number; sequences: SequenceOption[]; onClose: () => void }) {
+export function LeadPanel({ id, sequences, onClose, starred, onStar, onBack }: {
+  id: number; sequences: SequenceOption[]; onClose: () => void; starred: boolean; onStar: () => void; onBack: () => void;
+}) {
   const [d, setD] = useState<ProjectDetail | null>(null);
   const [tab, setTab] = useState<Tab>("overview");
   const [scanning, setScanning] = useState(false);
@@ -66,31 +68,40 @@ export function LeadPanel({ id, sequences, onClose }: { id: number; sequences: S
   };
 
   return (
-    <div className="panel" onClick={(e) => e.stopPropagation()}>
+    <div className="panel">
       <div className="panel-main">
         <div className="panel-head">
-          <div style={{ display: "flex", gap: 12, minWidth: 0 }}>
-            <Avatar owner={p.github_owner} name={p.name} size={40} />
-            <div style={{ minWidth: 0 }}>
-              <h2>{p.name} <BandChip band={p.band} /> <ScoreMeter score={p.score} /></h2>
-              <div className="links">
-                {p.website ? <a href={p.website} target="_blank" rel="noreferrer"><Globe size={13} /> {host(p.website)}</a> : null}
-                {p.twitter ? <a href={`https://x.com/${p.twitter}`} target="_blank" rel="noreferrer"><XLogo /> @{p.twitter}</a> : null}
-                {p.github_owner ? <a href={`https://github.com/${p.github_owner}`} target="_blank" rel="noreferrer"><GitHub size={13} /> {p.github_owner}</a> : null}
-                {p.llama_slug ? <a href={`https://defillama.com/protocol/${p.llama_slug}`} target="_blank" rel="noreferrer">DefiLlama <External /></a> : null}
-                <button className="btn ghost sm" style={{ height: 22 }} onClick={() => setEditing((v) => !v)}>{editing ? "Close" : "Edit details"}</button>
+          <button className="btn ghost sm back" onClick={onBack} aria-label="Back to the list"><Chevron dir="left" /> Leads</button>
+          <div className="title-row">
+            <Avatar owner={p.github_owner} name={p.name} size={44} />
+            <div className="title">
+              <h2>{p.name}</h2>
+              <div className="sub-row">
+                <BandDot band={p.band} />
+                {p.category ? <span>{p.category}</span> : null}
+                {p.chains.length ? <span>{p.chains.slice(0, 3).join(", ")}{p.chains.length > 3 ? ` +${p.chains.length - 3}` : ""}</span> : null}
               </div>
             </div>
+            <ScoreRing score={p.score} size={52} />
           </div>
-          <div style={{ display: "flex", gap: 6, flex: "none" }}>
+          <div className="actions">
             <button className="btn accent" onClick={doScan} disabled={scanning || !scanTarget} title={scanTarget ? `Scan ${scanTarget} with the copilot` : "Add a website or X account first"}>
-              {scanning ? <><span className="spinner" /> Scanning…</> : <><Scan /> {d.reports.length ? "Rescan" : "Scan"}</>}
+              {scanning ? <><span className="spinner" /> Scanning…</> : <><Scan /> {d.reports.length ? "Rescan" : "Scan with copilot"}</>}
             </button>
             {scanTarget ? <a className="btn" href={`${COPILOT}/?q=${encodeURIComponent(scanTarget)}`} target="_blank" rel="noreferrer" title="Open the full report in the copilot">Copilot <External /></a> : null}
-            <button className="btn ghost" title="Hide from the sheet" aria-label="Hide" onClick={() => act(async () => { await hideLead(p.id); onClose(); }, "Hidden")}><Eye /></button>
+            <button className={`btn icon${starred ? " starred" : ""}`} onClick={onStar} aria-pressed={starred} title={starred ? "Unstar (s)" : "Star (s)"} aria-label="Star"><Star filled={starred} size={15} /></button>
+            <button className="btn icon" title="Hide this lead" aria-label="Hide" onClick={() => act(async () => { await hideLead(p.id); onClose(); }, "Hidden")}><Eye /></button>
+            <span className="spacer" />
+            <div className="links">
+              {p.website ? <a href={p.website} target="_blank" rel="noreferrer"><Globe size={13} /> {host(p.website)}</a> : null}
+              {p.twitter ? <a href={`https://x.com/${p.twitter}`} target="_blank" rel="noreferrer"><XLogo /> {p.twitter}</a> : null}
+              {p.github_owner ? <a href={`https://github.com/${p.github_owner}`} target="_blank" rel="noreferrer"><GitHub size={13} /> {p.github_owner}</a> : null}
+              {p.llama_slug ? <a href={`https://defillama.com/protocol/${p.llama_slug}`} target="_blank" rel="noreferrer">DefiLlama <External /></a> : null}
+              <button className="linkish" onClick={() => setEditing((v) => !v)}>{editing ? "Close" : "Edit"}</button>
+            </div>
           </div>
         </div>
-        {scanning ? <div style={{ padding: "10px 18px 0" }}><div className="callout info">Scanning {scanTarget}. This usually takes 10–60 seconds. The report opens when it's ready.</div></div> : null}
+        {scanning ? <div style={{ padding: "0 22px 12px" }}><div className="callout info">Scanning {scanTarget}. This usually takes 10–60 seconds. The report opens when it's ready.</div></div> : null}
         {editing ? <EditLinks d={d} onSave={(w, t, n) => act(async () => { await updateLinks(p.id, w, t, n); setEditing(false); }, "Saved")} /> : null}
 
         <div className="tabs" role="tablist">
@@ -215,7 +226,7 @@ function People({ d, act }: { d: ProjectDetail; act: Act }) {
   return (
     <>
       <div className="toolbar">
-        <p className="muted" style={{ margin: 0, flex: 1 }}>People found by scans and on GitHub. Set one as the POC to show them on the sheet and use them in sequences.</p>
+        <p className="muted" style={{ margin: 0, flex: 1 }}>People found by scans and on GitHub. Set one as the POC to show them in the list and use them in sequences.</p>
         <button className="btn sm" onClick={() => { setAdding(true); setEdit(null); }}><Plus size={13} /> Add person</button>
       </div>
       {adding || edit ? (
@@ -240,7 +251,7 @@ function People({ d, act }: { d: ProjectDetail; act: Act }) {
                 {c.evidence ? <div className="faint" style={{ fontSize: 12, marginTop: 2 }}>{c.evidence}</div> : null}
               </div>
               <div style={{ display: "flex", gap: 4 }}>
-                <button className={`btn sm${c.is_poc ? "" : " primary"}`} onClick={() => act(() => setPoc(pid, c.id, !c.is_poc), c.is_poc ? "POC cleared" : "POC set")}>{c.is_poc ? "Unset POC" : "Set as POC"}</button>
+                <button className="btn sm" onClick={() => act(() => setPoc(pid, c.id, !c.is_poc), c.is_poc ? "POC cleared" : "POC set")}>{c.is_poc ? "Unset POC" : "Set as POC"}</button>
                 <button className="btn ghost sm" onClick={() => { setEdit(c); setAdding(false); }}>Edit</button>
                 <button className="btn ghost sm danger" aria-label="Remove" onClick={() => act(() => deleteContact(pid, c.id), "Removed")}><Trash size={13} /></button>
               </div>
