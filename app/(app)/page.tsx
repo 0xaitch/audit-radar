@@ -55,7 +55,7 @@ export default async function LeadsPage() {
   }
   return (
     <main className="page-fill">
-      <LeadsInbox rows={rows} sequences={sequences.map((s) => ({ id: s.id, name: s.name, steps: s.steps.length }))} />
+      <LeadsInbox rows={rows} sequences={sequences.map((s) => ({ id: s.id, name: s.name, steps: s.steps.length, plan: s.steps.map((x) => ({ day: x.day, channel: x.channel })) }))} />
     </main>
   );
 }

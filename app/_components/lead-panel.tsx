@@ -5,13 +5,15 @@ import type { ContactRow, ProjectDetail, ReportRow } from "@/lib/store.ts";
 import type { SlimReport } from "@/lib/copilot.ts";
 import { CRM_LABELS, CRM_STAGES, type CrmStage } from "@/lib/crm.ts";
 import { BANDS } from "@/lib/rubric.ts";
+import { CHANNEL_LABELS } from "@/lib/channels.ts";
+import type { Channel } from "@/lib/store.ts";
 import {
   addNote, deleteContact, getLead, hideLead, runScan, saveContact, saveNotes, setNextStep, setPoc, setStage,
   startSequence, stopSequence, updateLinks,
 } from "../actions.ts";
 import { ago, money, monthYear, shortDate, today } from "./format.ts";
 import { Avatar, BandDot, ScoreRing } from "./bits.tsx";
-import { Chevron, Copy, External, Eye, GitHub, Globe, Mail, Plus, Scan, Star, Telegram, Trash, XLogo } from "./icons.tsx";
+import { ChannelIcon, Chevron, Copy, External, Eye, GitHub, Globe, Mail, Plus, Scan, Star, Telegram, Trash, XLogo } from "./icons.tsx";
 import { toast } from "./toast.tsx";
 import type { SequenceOption } from "./inbox.tsx";
 
@@ -452,6 +454,7 @@ function Pipeline({ d, sequences, act }: { d: ProjectDetail; sequences: Sequence
             <select className="select" value={seq} onChange={(e) => setSeq(Number(e.target.value))} aria-label="Sequence">
               {sequences.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.steps} steps</option>)}
             </select>
+            <ChannelPlan plan={sequences.find((s) => s.id === seq)?.plan ?? []} person={d.contacts.find((c) => c.id === contact) ?? null} startOn={startOn} />
             <div className="row-2">
               <input className="input" type="date" value={startOn} onChange={(e) => setStartOn(e.target.value)} aria-label="Start on" />
               <button className="btn primary sm" style={{ height: 32 }} disabled={!seq}>Start sequence</button>
@@ -466,6 +469,43 @@ function Pipeline({ d, sequences, act }: { d: ProjectDetail; sequences: Sequence
         <textarea className="input" rows={6} value={notes} onChange={(e) => setNotes(e.target.value)} onBlur={saveNotesNow} placeholder="Context, warm intros, who you met where…" />
       </div>
     </aside>
+  );
+}
+
+/** Which platform each step goes out on, when, and whether we can reach the chosen person there. */
+function ChannelPlan({ plan, person, startOn }: { plan: { day: number; channel: Channel }[]; person: ContactRow | null; startOn: string }) {
+  if (!plan.length) return null;
+  const handle = (ch: Channel): string | null => {
+    if (!person) return null;
+    if (ch === "x") return person.x ? `@${person.x}` : null;
+    if (ch === "email") return person.email;
+    if (ch === "telegram") return person.telegram ? `t.me/${person.telegram}` : null;
+    if (ch === "linkedin") return person.url?.includes("linkedin.com") ? "LinkedIn profile" : null;
+    return "your call";
+  };
+  const channels = [...new Set(plan.map((s) => s.channel))];
+  const missing = person ? channels.filter((ch) => ch !== "call" && !handle(ch)) : [];
+  const dateOf = (day: number) => {
+    const t = Date.parse(`${startOn || today()}T00:00:00Z`) + day * 86_400_000;
+    return Number.isNaN(t) ? "" : shortDate(new Date(t).toISOString());
+  };
+  return (
+    <div className="plan">
+      <div className="plan-head">Platforms: <b>{channels.map((c) => CHANNEL_LABELS[c]).join(", ")}</b></div>
+      <ol>
+        {plan.map((s, i) => {
+          const h = handle(s.channel);
+          return (
+            <li key={i} className={person && !h ? "gap" : undefined}>
+              <span className="ch"><ChannelIcon channel={s.channel} /> {CHANNEL_LABELS[s.channel]}</span>
+              <span className="when" title={`Day ${s.day} of the sequence`}>{dateOf(s.day)}</span>
+              <span className="to">{!person ? "pick a person" : h ?? `no ${CHANNEL_LABELS[s.channel]} yet`}</span>
+            </li>
+          );
+        })}
+      </ol>
+      {missing.length ? <p className="help" style={{ margin: "6px 0 0" }}>Add their {missing.map((c) => CHANNEL_LABELS[c]).join(" and ")} in People, or that step's draft will wait for you to find them.</p> : null}
+    </div>
   );
 }
 

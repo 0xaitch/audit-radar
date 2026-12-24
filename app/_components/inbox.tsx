@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { BANDS, type Band } from "@/lib/rubric.ts";
 import type { CrmStage } from "@/lib/crm.ts";
+import type { Channel } from "@/lib/store.ts";
 import { toggleStar } from "../actions.ts";
 import { money } from "./format.ts";
 import { Search, Star } from "./icons.tsx";
@@ -17,7 +18,7 @@ export interface LeadRow {
   commits30: number; devs30: number; contest: boolean; funded: boolean;
   crm: CrmStage; nextStep: string | null; nextDue: string | null; poc: string | null; starred: boolean; scanned: boolean;
 }
-export interface SequenceOption { id: number; name: string; steps: number }
+export interface SequenceOption { id: number; name: string; steps: number; plan: { day: number; channel: Channel }[] }
 
 type Queue = "leads" | "changed" | "reaudit" | "pipeline" | "starred" | "clients" | "watchlist";
 type SortKey = "score" | "updated" | "since" | "tvl" | "activity" | "name";
