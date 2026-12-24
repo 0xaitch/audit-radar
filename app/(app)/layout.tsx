@@ -1,0 +1,40 @@
+import { requireUser } from "@/lib/session.ts";
+import { lastRun } from "@/lib/store.ts";
+import { tasksDue } from "@/lib/outreach.ts";
+import { logout } from "../actions.ts";
+import { Nav } from "../_components/nav.tsx";
+import { Logo, Logout } from "../_components/icons.tsx";
+import { ago } from "../_components/format.ts";
+import { Toaster } from "../_components/toast.tsx";
+
+export const dynamic = "force-dynamic";
+
+export default async function AppLayout({ children }: { children: React.ReactNode }) {
+  await requireUser();
+  const [run, due] = await Promise.all([lastRun(), tasksDue(0)]);
+  const status = !run ? "idle" : run.error ? "bad" : run.finished_at ? "good" : "idle";
+  const label = !run
+    ? "No collector run yet"
+    : run.error
+      ? `Last run failed ${ago(run.started_at)}`
+      : run.finished_at
+        ? `Updated ${ago(run.finished_at)}`
+        : "Collecting now…";
+  return (
+    <>
+      <header className="topbar">
+        <a href="/" className="brand"><Logo /> Audit Radar</a>
+        <Nav due={due.length} />
+        <div className="spacer" />
+        <div className="run-status" title={run?.error ?? undefined}>
+          <span className={`dot ${status}`} /> {label}
+        </div>
+        <form action={logout}>
+          <button className="btn ghost sm" title="Sign out" aria-label="Sign out"><Logout /></button>
+        </form>
+      </header>
+      {children}
+      <Toaster />
+    </>
+  );
+}
