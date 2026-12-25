@@ -23,14 +23,20 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
   );
 }
 
-const BLIPS: [number, number, number][] = [
-  [212, -148, 0.4], [-305, -92, 1.9], [-140, 236, 3.1], [366, 188, 2.4], [92, 352, 0.9], [-420, 300, 3.6], [470, -330, 1.4],
+const SWEEP_SECONDS = 10;
+const BLIPS: [number, number][] = [
+  [212, -148], [-305, -92], [-140, 236], [366, 188], [92, 352], [-420, 300], [470, -330],
 ];
+// The sweep starts pointing up and turns clockwise, so a blip lights when the beam reaches its bearing.
+const blipDelay = (x: number, y: number) => {
+  const bearing = ((Math.atan2(x, -y) * 180) / Math.PI + 360) % 360;
+  return (bearing / 360) * SWEEP_SECONDS;
+};
 
 function RadarWallpaper() {
   const rings = [90, 180, 270, 360, 450, 540, 630, 720];
   return (
-    <div className="radar" aria-hidden="true">
+    <div className="radar" aria-hidden="true" style={{ "--sweep": `${SWEEP_SECONDS}s` } as React.CSSProperties}>
       <svg viewBox="-800 -500 1600 1000" preserveAspectRatio="xMidYMid slice">
         <defs>
           <radialGradient id="radar-glow">
@@ -51,8 +57,8 @@ function RadarWallpaper() {
             return <line key={i} x1={r1 * Math.cos(a)} y1={r1 * Math.sin(a)} x2={r2 * Math.cos(a)} y2={r2 * Math.sin(a)} strokeOpacity="0.12" />;
           })}
         </g>
-        {BLIPS.map(([x, y, d], i) => (
-          <circle key={i} className="blip" cx={x} cy={y} r="3.5" style={{ animationDelay: `${d}s` }} />
+        {BLIPS.map(([x, y], i) => (
+          <circle key={i} className="blip" cx={x} cy={y} r="3.5" style={{ animationDelay: `${blipDelay(x, y).toFixed(2)}s` }} />
         ))}
       </svg>
       <div className="radar-sweep" />

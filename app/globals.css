@@ -443,14 +443,14 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 .radar-sweep {
   position: absolute; left: 50%; top: 50%; width: 150vmax; height: 150vmax;
   margin: -75vmax 0 0 -75vmax; border-radius: 50%;
-  background: conic-gradient(from 0deg, rgba(181, 242, 61, 0.13), rgba(181, 242, 61, 0.03) 40deg, transparent 75deg);
-  animation: radar-spin 10s linear infinite;
+  background: conic-gradient(from 0deg, transparent 0deg 285deg, rgba(181, 242, 61, 0.03) 320deg, rgba(181, 242, 61, 0.14) 360deg);
+  animation: radar-spin var(--sweep, 10s) linear infinite;
 }
 .radar-vignette {
   position: absolute; inset: 0;
   background: radial-gradient(ellipse at center, transparent 30%, rgba(3, 4, 5, 0.85) 100%);
 }
-.radar .blip { fill: #b5f23d; opacity: 0; animation: blip 10s ease-out infinite; }
+.radar .blip { fill: #b5f23d; opacity: 0; animation: blip var(--sweep, 10s) ease-out infinite; }
 @keyframes radar-spin { to { transform: rotate(360deg); } }
 @keyframes blip { 0% { opacity: 0.9; } 60% { opacity: 0.08; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
