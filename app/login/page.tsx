@@ -26,6 +26,8 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
 const SWEEP_SECONDS = 10;
 const BLIPS: [number, number][] = [
   [212, -148], [-305, -92], [-140, 236], [366, 188], [92, 352], [-420, 300], [470, -330],
+  [40, -300], [-250, -260], [-560, -180], [620, -60], [280, 40], [540, 330], [250, 420],
+  [-30, 440], [-330, 120], [-640, 60], [-520, -380], [180, -420], [690, 260], [-240, 400],
 ];
 // The sweep starts pointing up and turns clockwise, so a blip lights when the beam reaches its bearing.
 const blipDelay = (x: number, y: number) => {
