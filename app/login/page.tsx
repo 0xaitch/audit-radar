@@ -57,9 +57,15 @@ function RadarWallpaper() {
             return <line key={i} x1={r1 * Math.cos(a)} y1={r1 * Math.sin(a)} x2={r2 * Math.cos(a)} y2={r2 * Math.sin(a)} strokeOpacity="0.12" />;
           })}
         </g>
-        {BLIPS.map(([x, y], i) => (
-          <circle key={i} className="blip" cx={x} cy={y} r="3.5" style={{ animationDelay: `${blipDelay(x, y).toFixed(2)}s` }} />
-        ))}
+        {BLIPS.map(([x, y], i) => {
+          const delay = { animationDelay: `${blipDelay(x, y).toFixed(2)}s` };
+          return (
+            <g key={i}>
+              <circle className="ping" cx={x} cy={y} r="4" style={delay} />
+              <circle className="blip" cx={x} cy={y} r="3.5" style={delay} />
+            </g>
+          );
+        })}
       </svg>
       <div className="radar-sweep" />
       <div className="radar-vignette" />

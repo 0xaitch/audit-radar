@@ -451,11 +451,18 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
   background: radial-gradient(ellipse at center, transparent 30%, rgba(3, 4, 5, 0.85) 100%);
 }
 .radar .blip { fill: #b5f23d; opacity: 0; animation: blip var(--sweep, 10s) ease-out infinite; }
+.radar .ping {
+  fill: none; stroke: #b5f23d; stroke-width: 1.2; vector-effect: non-scaling-stroke; opacity: 0;
+  transform-box: fill-box; transform-origin: center;
+  animation: ping var(--sweep, 10s) ease-out infinite;
+}
+@keyframes ping { 0% { opacity: 0.7; transform: scale(1); } 18% { opacity: 0; transform: scale(7); } 100% { opacity: 0; transform: scale(7); } }
 @keyframes radar-spin { to { transform: rotate(360deg); } }
 @keyframes blip { 0% { opacity: 0.9; } 60% { opacity: 0.08; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
   .radar-sweep { animation: none; }
   .radar .blip { animation: none; opacity: 0.35; }
+  .radar .ping { animation: none; }
 }
 .login {
   width: 100%; max-width: 360px; background: color-mix(in srgb, var(--surface) 88%, transparent);
