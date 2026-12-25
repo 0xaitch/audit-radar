@@ -456,7 +456,7 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
   transform-box: fill-box; transform-origin: center;
   animation: ping var(--sweep, 10s) ease-out infinite;
 }
-@keyframes ping { 0% { opacity: 0.7; transform: scale(1); } 18% { opacity: 0; transform: scale(7); } 100% { opacity: 0; transform: scale(7); } }
+@keyframes ping { 0% { opacity: 0.7; transform: scale(1); } 22% { opacity: 0; transform: scale(11); } 100% { opacity: 0; transform: scale(11); } }
 @keyframes radar-spin { to { transform: rotate(360deg); } }
 @keyframes blip { 0% { opacity: 0.9; } 60% { opacity: 0.08; } 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
