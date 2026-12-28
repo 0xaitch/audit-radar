@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "collect": "node --env-file-if-exists=.env.local scripts/collect.ts",
-    "migrate": "node --env-file-if-exists=.env.local scripts/migrate.ts"
+    "migrate": "node --env-file-if-exists=.env.local scripts/migrate.ts",
+    "digest": "node scripts/digest.ts"
   },
   "dependencies": {
     "@neondatabase/serverless": "^1.0.2",

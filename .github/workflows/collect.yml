@@ -13,6 +13,10 @@ on:
         description: "Read every project now, even ones already read today (leads first)"
         type: boolean
         default: false
+      send_digest:
+        description: "Send the Telegram digest after this run"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -41,3 +45,12 @@ jobs:
           AUTO_SCANS: ${{ inputs.auto_scans || '10' }}
           OWNER_BUDGET: "400"
           READ_ALL: ${{ inputs.read_all && '1' || '' }}
+      # The digest goes out after every scheduled run, and after a manual one when asked. It runs even if
+      # collection failed, so a failed run reaches you too. Skipped quietly until the Telegram secrets exist.
+      - run: node scripts/digest.ts
+        if: ${{ always() && (github.event_name == 'schedule' || inputs.send_digest) }}
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          DASHBOARD_URL: ${{ secrets.DASHBOARD_URL }}

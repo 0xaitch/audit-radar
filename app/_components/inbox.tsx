@@ -158,6 +158,20 @@ export function LeadsInbox({ rows, sequences }: { rows: LeadRow[]; sequences: Se
   useEffect(() => { if (selected !== null) markSeen(selected); }, [selected, markSeen]);
 
   const select = (id: number) => { setSelected(id); setMobileOpen(true); };
+
+  // ?lead=<id> (links in the Telegram digest) opens that lead, in whichever queue holds it.
+  // Read once on first load, so re-running the effect (React does in development) gives the same answer.
+  const [deepLink] = useState(() => (typeof window === "undefined" ? 0 : Number(new URLSearchParams(window.location.search).get("lead")) || 0));
+  useEffect(() => {
+    const id = deepLink;
+    const row = id ? rows.find((r) => r.id === id) : undefined;
+    if (!row) return;
+    setQueue(row.band === "client" ? "clients" : row.band === "A" || row.band === "E" ? "watchlist" : "leads");
+    setQ(""); setStack(""); setBand("");
+    setSelected(id); setMobileOpen(true);
+    window.history.replaceState(null, "", window.location.pathname);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const move = useCallback((d: 1 | -1) => {
     if (!shown.length) return;
     const i = shown.findIndex((r) => r.id === selected);

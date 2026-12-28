@@ -32,6 +32,7 @@ flowchart LR
   end
 
   CP[security-gtm-copilot<br/>/api/analyze]
+  TG[Telegram bot<br/>daily digest]
 
   LL --> C
   GH --> C
@@ -41,6 +42,7 @@ flowchart LR
   WS --> C
   C -->|score, diff, save| DB
   C -->|up to 10 auto scans| CP
+  C -->|digest after each run| TG
   CP -->|report, people, funding| DB
   DB <--> UI
   UI -->|Scan button| CP
@@ -106,6 +108,14 @@ The first reading of a repo is a baseline: nothing in it counts as new, so old p
 Each person gets a confidence: **strong** for a founder or lead tied to the project, **weak** for a likely contractor. People you remove stay hidden on later runs.
 
 **Step 6: automatic scans.** Up to `AUTO_SCANS` (default 10) of the best leads are sent to the copilot for a full scan: growth, emerging or scaling bands, score 45 or more, not scanned in the last 30 days. See [Scans](#3-scans-through-the-copilot).
+
+**Step 7: the Telegram digest.** A second workflow step, `node scripts/digest.ts` (`lib/digest.ts`), sends one message to your Telegram through a bot you own:
+- leads with significant changes since the last digest, exploits, new bounties and new deploys first, each with what changed and a link that opens it in the dashboard (`/?lead=<id>`);
+- outreach steps due today or overdue, with platform, person and step;
+- CRM next steps that are due;
+- one line on the run, or a warning at the top if the run failed.
+
+It goes out after every scheduled run and after a manual run with *send_digest* ticked. It runs even when collection fails, so failures reach you. Without the Telegram secrets it is skipped quietly. `node scripts/digest.ts --dry` prints it instead of sending.
 
 ---
 
@@ -234,6 +244,7 @@ Neon Postgres in production. Locally, with no `DATABASE_URL`, an embedded PGlite
 ```
 .github/workflows/collect.yml   daily collector job
 scripts/collect.ts              collector entry point (npm run collect)
+scripts/digest.ts               Telegram digest (npm run digest; --dry to print, --chats to find your chat id)
 scripts/migrate.ts              apply migrations (npm run migrate)
 proxy.ts                        login gate for every page
 
@@ -244,6 +255,7 @@ lib/
   sources/bounties.ts           Immunefi and Cantina bounties and contests
   sources/site.ts               team channels from a project's homepage and security.txt
   signals.ts                    bounty, exploit, new-code and deploy matching; suggested people
+  digest.ts                     the daily Telegram digest: gather, format, send
   rubric.ts, scoring.ts         bands, score parts, re-scoring
   hexens.ts                     Hexens client list, incumbents, firm profile for scans
   names.ts                      name normalising for matching projects across sources
@@ -295,7 +307,17 @@ Copy `.env.example` to `.env.local` and fill in what you need. For local use, `D
 | `OWNER_BUDGET` | workflow | Owners read per run (default 400) |
 | `SITE_BUDGET` | workflow | Project websites read per run for contacts (default 80) |
 | `READ_ALL` | workflow input *read_all* | Read every project now, even ones read today, leads first (still capped by `OWNER_BUDGET`) |
+| `TELEGRAM_BOT_TOKEN` | GitHub secret | Your bot's token from @BotFather |
+| `TELEGRAM_CHAT_ID` | GitHub secret | Where the digest goes (`node scripts/digest.ts --chats` lists it) |
+| `DASHBOARD_URL` | GitHub secret | The dashboard's address, for links in the digest (a secret so it stays out of this public repo) |
 | `OWNERS` | by hand | Comma-separated GitHub owners: read only those, to check a change |
+
+**Setting up the digest.**
+1. In Telegram, message **@BotFather**, send `/newbot`, pick a name and a username. It replies with a token.
+2. Open your new bot and press **Start**, so it is allowed to message you.
+3. Find your chat id: `TELEGRAM_BOT_TOKEN=<token> node scripts/digest.ts --chats`.
+4. Add three repository secrets (`gh secret set NAME`, or Settings → Secrets → Actions): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `DASHBOARD_URL`.
+5. Test it: **Actions → Collect leads → Run workflow** with *send_digest* ticked and scans set to 0.
 
 **Deploying.** The dashboard is deployed with `vercel deploy --prod` from this folder; the Vercel project uses the Next.js preset (`vercel.json`). The collector needs no deploy step, because GitHub Actions runs the code on `master`.
 
@@ -308,5 +330,6 @@ Everything runs on free tiers: GitHub Actions on a public repo, Vercel Hobby (pe
 - **GitHub:** the Action's built-in token allows 1,000 GraphQL points an hour; a 150-owner read uses about 60. Search is limited to 30 requests a minute; discovery makes about a dozen per run.
 - **DefiLlama:** only free endpoints. Funding rounds (a paid endpoint) come from copilot scans instead.
 - **Immunefi, Cantina, websites:** free public pages, read once a day; project websites at most once a month each.
+- **Telegram:** the Bot API is free; one message a day.
 - **Contributor profiles:** about one GraphQL point per 40 people. Profile emails need a token scope the Action's token doesn't have, so emails come from commits on the project's domain, websites and `security.txt`.
 - **Scans** each take 10–60 seconds of the copilot's time. Ten a day keeps it well within its free hosting.
