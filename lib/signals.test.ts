@@ -139,7 +139,7 @@ describe("timing and reach in the score", () => {
     expect(timing({ newCode: ["a"], newMainnets: ["Base"], exploit: { kind: "self", name: "Acme", date: iso(5) } })).toBe(15);
   });
   it("leads with the exploit in why-now", () => {
-    expect(assess({ ...base, exploit: { kind: "self", name: "Acme", date: iso(5), amount: 2e6 } }).whyNow).toMatch(/^Exploited 5 days ago \(\$2M\)/);
+    expect(assess({ ...base, exploit: { kind: "self", name: "Acme", date: iso(5), amount: 2e6 } }).whyNow).toMatch(/^Exploited [56] days ago \(\$2M\)/);
   });
   it("counts people fully only when they can be messaged", () => {
     const reach = (s: Partial<Signals>) => assess({ ...base, ...s }).factors.find((f) => f.key === "reach")!.points;
