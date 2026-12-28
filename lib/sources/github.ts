@@ -6,8 +6,8 @@
 
 const API = "https://api.github.com";
 const BOTS = /\[bot\]|dependabot|renovate|github-actions|semantic-release|snyk|codecov|coderabbit|mergify|allcontributors/i;
-/** AI coding agents, by exact login or email only (a person can be called Claude). */
-const AGENTS = /^(cursoragent|cursor-agent|copilot|copilot-swe-agent|claude|devin-ai-integration|openhands-agent|google-labs-jules)$|^noreply@anthropic\.com$|^cursoragent@cursor\.com$/i;
+/** Bot logins ("osmo-bot") and AI coding agents, by login or email only (a person can be called Claude). */
+const AGENTS = /[-_]bot$|^bot[-_]|^(cursoragent|cursor-agent|copilot|copilot-swe-agent|claude|devin-ai-integration|openhands-agent|google-labs-jules)$|^noreply@anthropic\.com$|^cursoragent@cursor\.com$/i;
 
 export class GitHubClient {
   calls = 0;

@@ -159,4 +159,9 @@ export const SCHEMA: string[][] = [
     // Contact discovery: a found person you removed stays removed on later runs.
     `alter table contacts add column if not exists dismissed boolean not null default false`,
   ],
+  [
+    // Bots and AI agents saved as contributors before the collector filtered them: hide them (not added by hand).
+    `update contacts set dismissed = true, is_poc = false
+     where source <> 'manual' and github ~* '([-_]bot$|^bot[-_]|\\[bot\\]$|^(cursoragent|cursor-agent|copilot|copilot-swe-agent|claude|devin-ai-integration|openhands-agent|google-labs-jules|dependabot|renovate|github-actions|mergify|coderabbitai)$)'`,
+  ],
 ];
