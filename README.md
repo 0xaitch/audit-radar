@@ -294,6 +294,7 @@ Copy `.env.example` to `.env.local` and fill in what you need. For local use, `D
 | `AUTO_SCANS` | workflow | Copilot scans per run (default 10) |
 | `OWNER_BUDGET` | workflow | Owners read per run (default 400) |
 | `SITE_BUDGET` | workflow | Project websites read per run for contacts (default 80) |
+| `READ_ALL` | workflow input *read_all* | Read every project now, even ones read today, leads first (still capped by `OWNER_BUDGET`) |
 | `OWNERS` | by hand | Comma-separated GitHub owners: read only those, to check a change |
 
 **Deploying.** The dashboard is deployed with `vercel deploy --prod` from this folder; the Vercel project uses the Next.js preset (`vercel.json`). The collector needs no deploy step, because GitHub Actions runs the code on `master`.

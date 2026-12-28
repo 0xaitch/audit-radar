@@ -77,11 +77,14 @@ export async function collect(opts: CollectOptions = {}) {
     const skip: Record<string, string> = Object.fromEntries(
       Object.entries(skipRow?.value ?? {}).filter(([, at]) => now - Date.parse(at) < 30 * 86_400_000));
     for (const o of Object.keys(skip)) candidates.delete(o);
+    const readAll = process.env.READ_ALL === "1" || process.env.READ_ALL === "true";
     const due = (o: string) => {
       const p = existing.get(`gh:${o}`);
       if (!p) return { o, rank: 0 }; // never read: first
       const age = p.last_checked ? (now - Date.parse(p.last_checked)) / 86_400_000 : 99;
       const every = p.band === "A" ? 7 : p.band === "E" ? 14 : 1;
+      // READ_ALL=1 (a manual run after a change) ignores the wait and reads leads before the watchlist.
+      if (readAll) return { o, rank: (p.band === "A" || p.band === "E" ? 2 : 1) - p.score / 1000 };
       return age >= every * 0.9 ? { o, rank: 1 + 1 / (1 + age) - p.score / 1000 } : null;
     };
     const fresh = (o: string) => (llamaBy.get(o)?.tvl ?? 0) + (foundBy.get(o)?.stars ?? 0) * 1e4;

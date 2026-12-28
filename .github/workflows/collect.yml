@@ -9,6 +9,10 @@ on:
       auto_scans:
         description: "Copilot scans this run"
         default: "10"
+      read_all:
+        description: "Read every project now, even ones already read today (leads first)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,3 +40,4 @@ jobs:
           COPILOT_URL: https://security-gtm-copilot.vercel.app
           AUTO_SCANS: ${{ inputs.auto_scans || '10' }}
           OWNER_BUDGET: "400"
+          READ_ALL: ${{ inputs.read_all && '1' || '' }}
