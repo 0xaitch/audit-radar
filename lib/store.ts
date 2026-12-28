@@ -18,6 +18,13 @@ export interface RepoSummary {
   releases: { tag: string; date: string; url: string }[];
   readmeFlags: string[];
   auditFiles: string[];
+  /** Contract code entries at the last reading (absent before contact discovery shipped: that reading is the baseline). */
+  codeEntries?: string[];
+  /** Contract entries that appeared since an earlier reading, with the day they were first seen (kept 60 days). */
+  codeAdded?: { name: string; date: string }[];
+  /** Deployment networks, with the day each was first seen (null: already there at the baseline). */
+  networks?: { name: string; date: string | null }[];
+  securityEmails?: string[];
 }
 
 export interface ProjectRow {
@@ -44,6 +51,11 @@ export interface ProjectRow {
   commits_since_audit: number | null;
   contest: { platform: string; date: string | null; url: string | null } | null;
   hexens_client: boolean;
+  llama_ids: string[];
+  forked_from: string[];
+  bounty: { platform: string; url: string; maxBounty: number | null; launchedAt: string | null } | null;
+  exploit: { kind: "self" | "fork"; name: string; date: string; amount: number | null; technique: string | null } | null;
+  site_checked_at: string | null;
   band: Band;
   score: number;
   breakdown: Factor[];
@@ -68,7 +80,7 @@ export interface EventRow { id: number; project_id: number; kind: string; title:
 export interface ContactRow {
   id: number; project_id: number; dedupe: string; name: string | null; role: string | null; source: string;
   x: string | null; github: string | null; email: string | null; telegram: string | null; url: string | null;
-  confidence: string | null; evidence: string | null; is_poc: boolean; created_at: string;
+  confidence: string | null; evidence: string | null; is_poc: boolean; dismissed: boolean; created_at: string;
 }
 export interface ReportRow { id: number; project_id: number; created_at: string; top_score: number | null; data: SlimReport }
 export interface ActivityRow { id: number; project_id: number; kind: string; text: string; at: string }
@@ -127,7 +139,9 @@ export async function projectDetail(id: number) {
   if (!project) return null;
   const [events, contacts, reports, activity, enrollments] = await Promise.all([
     conn.query<EventRow>(`select * from events where project_id = $1 order by at desc limit 60`, [id]),
-    conn.query<ContactRow>(`select * from contacts where project_id = $1 order by is_poc desc, (confidence = 'strong') desc, id`, [id]),
+    conn.query<ContactRow>(
+      `select * from contacts where project_id = $1 and not dismissed
+       order by is_poc desc, (source = 'manual') desc, (confidence = 'strong') desc, (confidence = 'weak'), (email is not null or x is not null or telegram is not null) desc, id`, [id]),
     conn.query<ReportRow>(`select * from reports where project_id = $1 order by created_at desc limit 3`, [id]),
     conn.query<ActivityRow>(`select * from activity where project_id = $1 order by at desc limit 50`, [id]),
     conn.query<EnrollmentRow & { contact_name: string | null }>(
@@ -154,7 +168,7 @@ export async function recentRuns(n = 10) {
 /** POC per project, for the sheet. */
 export async function pocs(): Promise<Map<number, ContactRow>> {
   const conn = await db();
-  const rows = await conn.query<ContactRow>(`select distinct on (project_id) * from contacts where is_poc order by project_id, id`);
+  const rows = await conn.query<ContactRow>(`select distinct on (project_id) * from contacts where is_poc and not dismissed order by project_id, id`);
   return new Map(rows.map((r) => [r.project_id, r]));
 }
 
@@ -188,11 +202,14 @@ export async function upsertContacts(projectId: number, people: NewContact[]) {
       `insert into contacts (project_id, dedupe, name, role, source, x, github, email, telegram, url, confidence, evidence)
        values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
        on conflict (project_id, dedupe) do update set
-         name = coalesce(contacts.name, excluded.name), role = coalesce(contacts.role, excluded.role),
+         name = coalesce(contacts.name, excluded.name),
+         -- A generic role found earlier gives way to a real one ("Core contributor" → "Co-founder & CTO").
+         role = case when contacts.source <> 'manual' and contacts.role in ('Core contributor', 'Top contributor') and excluded.role is not null
+                     then excluded.role else coalesce(contacts.role, excluded.role) end,
          x = coalesce(contacts.x, excluded.x), github = coalesce(contacts.github, excluded.github),
          email = coalesce(contacts.email, excluded.email), telegram = coalesce(contacts.telegram, excluded.telegram),
          url = coalesce(contacts.url, excluded.url), confidence = coalesce(excluded.confidence, contacts.confidence),
-         evidence = coalesce(contacts.evidence, excluded.evidence)`,
+         evidence = case when contacts.source = 'manual' then contacts.evidence else coalesce(excluded.evidence, contacts.evidence) end`,
       [projectId, p.dedupe, p.name ?? null, p.role ?? null, p.source, p.x ?? null, p.github ?? null, p.email ?? null, p.telegram ?? null, p.url ?? null, p.confidence ?? null, p.evidence ?? null],
     );
   }

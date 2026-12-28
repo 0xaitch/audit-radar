@@ -144,7 +144,9 @@ export async function saveContact(projectId: number, input: { id?: number; name:
 export async function deleteContact(projectId: number, contactId: number) {
   await assertUser();
   const conn = await db();
-  await conn.query(`delete from contacts where id = $2 and project_id = $1`, [projectId, contactId]);
+  // People you added go; people the collector found are only hidden, so the next run doesn't add them back.
+  await conn.query(`delete from contacts where id = $2 and project_id = $1 and source = 'manual'`, [projectId, contactId]);
+  await conn.query(`update contacts set dismissed = true, is_poc = false where id = $2 and project_id = $1`, [projectId, contactId]);
   await touch(projectId);
   refresh();
 }

@@ -5,7 +5,9 @@
  */
 
 const API = "https://api.github.com";
-const BOTS = /\[bot\]|dependabot|renovate|github-actions|semantic-release|snyk|codecov/i;
+const BOTS = /\[bot\]|dependabot|renovate|github-actions|semantic-release|snyk|codecov|coderabbit|mergify|allcontributors/i;
+/** AI coding agents, by exact login or email only (a person can be called Claude). */
+const AGENTS = /^(cursoragent|cursor-agent|copilot|copilot-swe-agent|claude|devin-ai-integration|openhands-agent|google-labs-jules)$|^noreply@anthropic\.com$|^cursoragent@cursor\.com$/i;
 
 export class GitHubClient {
   calls = 0;
@@ -177,6 +179,14 @@ export interface RepoInfo {
   auditFolderDate: string | null;
   /** Description, topics or README talk about crypto. */
   crypto: boolean;
+  /** Committers in the last 30 days, most commits first (bots left out). */
+  authors: { login: string | null; name: string | null; email: string | null; commits: number }[];
+  /** Contract code at the top of the usual folders: "contracts/Vault.sol", "src/v2". */
+  codeEntries: string[];
+  /** Networks the repo has deployment records for: hardhat-deploy, Foundry broadcast, Ignition. */
+  networks: string[];
+  /** Emails in SECURITY.md. */
+  securityEmails: string[];
 }
 
 export const CRYPTO = /blockchain|\bdefi\b|smart[- ]contracts?|on-?chain|\bevm\b|solidity|solana|ethereum|rollup|\bzk(vm|evm|sync|-?snark|-?stark|p)?\b|zero[- ]knowledge|web3|\bcrypto(currency)?\b|staking|\bdex\b|\bamm\b|stablecoin|layer[- ]2|\berc-?20\b|cross-?chain|liquidity pool/i;
@@ -217,6 +227,9 @@ export async function repos(gh: GitHubClient, list: { owner: string; name: strin
       fa: object(expression: "HEAD:audits") { ... on Tree { entries { name } } }
       fb: object(expression: "HEAD:audit") { ... on Tree { entries { name } } }
       readme: object(expression: "HEAD:README.md") { ... on Blob { text } }
+      security: object(expression: "HEAD:SECURITY.md") { ... on Blob { text } }
+      ${CODE_DIRS.map((d, k) => `c${k}: object(expression: ${esc(`HEAD:${d}`)}) { ... on Tree { entries { name type } } }`).join("\n")}
+      ${DEPLOY_DIRS.map((d, k) => `d${k}: object(expression: ${esc(`HEAD:${d.path}`)}) { ... on Tree { entries { name type ${d.nested ? "object { ... on Tree { entries { name } } }" : ""} } } }`).join("\n")}
     }`);
     type Raw = {
       owner: { login: string }; name: string; url: string; stargazerCount: number; pushedAt: string; description: string | null;
@@ -227,6 +240,8 @@ export async function repos(gh: GitHubClient, list: { owner: string; name: strin
       releases: { nodes: { tagName: string; publishedAt: string | null; url: string }[] };
       fa: { entries: { name: string }[] } | null; fb: { entries: { name: string }[] } | null;
       readme: { text: string | null } | null;
+      security: { text: string | null } | null;
+      [dir: `c${number}` | `d${number}`]: { entries: { name: string; type: string; object?: { entries?: { name: string }[] } | null }[] } | null;
     } | null;
     let data: Record<string, Raw>;
     try {
@@ -239,11 +254,18 @@ export async function repos(gh: GitHubClient, list: { owner: string; name: strin
       const r = data[`r${i}`];
       if (!r) return;
       const t = r.defaultBranchRef?.target;
-      const devs = new Set<string>();
+      const byAuthor = new Map<string, RepoInfo["authors"][number]>();
       for (const n of t?.recent.nodes ?? []) {
         const id = n.author.user?.login ?? n.author.email ?? n.author.name;
-        if (id && !BOTS.test(id) && !BOTS.test(n.author.name ?? "")) devs.add(id.toLowerCase());
+        if (!id || BOTS.test(id) || BOTS.test(n.author.name ?? "") || AGENTS.test(id) || AGENTS.test(n.author.email ?? "")) continue;
+        const key = id.toLowerCase();
+        const a = byAuthor.get(key) ?? { login: n.author.user?.login?.toLowerCase() ?? null, name: n.author.name || null, email: null, commits: 0 };
+        a.commits++;
+        if (!a.email && n.author.email && !/noreply|users\.github/i.test(n.author.email)) a.email = n.author.email.toLowerCase();
+        byAuthor.set(key, a);
       }
+      const authors = [...byAuthor.values()].sort((a, b) => b.commits - a.commits);
+      const devs = new Set([...byAuthor.keys()]);
       const auditDates = [t?.auditA.nodes[0]?.committedDate, t?.auditB.nodes[0]?.committedDate].filter(Boolean) as string[];
       out.push({
         owner: r.owner.login,
@@ -263,6 +285,79 @@ export async function repos(gh: GitHubClient, list: { owner: string; name: strin
         crypto: CRYPTO.test([r.description ?? "", ...r.repositoryTopics.nodes.map((t) => t.topic.name), (r.readme?.text ?? "").slice(0, 3000)].join(" ")),
         auditFiles: [...(r.fa?.entries ?? []), ...(r.fb?.entries ?? [])].map((e) => e.name).filter((n) => !/^readme/i.test(n)),
         auditFolderDate: auditDates.sort().at(-1) ?? null,
+        authors: authors.slice(0, 10),
+        codeEntries: CODE_DIRS.flatMap((d, k) => (r[`c${k}`]?.entries ?? []).map((e) => `${d}/${e.name}${e.type === "tree" ? "/" : ""}`)).slice(0, 300),
+        networks: networksOf(DEPLOY_DIRS.map((d, k) => ({ kind: d.kind, entries: r[`d${k}`]?.entries ?? [] }))),
+        securityEmails: emailsIn(r.security?.text ?? "").slice(0, 3),
+      });
+    });
+  }
+  return out;
+}
+
+/** Folders whose top-level entries are the contract code. */
+const CODE_DIRS = ["contracts", "src", "contracts/src", "packages/contracts/src", "packages/contracts/contracts", "programs", "sources"];
+/** Folders that record deployments, by tool. Foundry's broadcast/<Script>/<chainId> needs one level more. */
+const DEPLOY_DIRS: { path: string; kind: "named" | "broadcast" | "ignition"; nested?: boolean }[] = [
+  { path: "deployments", kind: "named" },
+  { path: "packages/contracts/deployments", kind: "named" },
+  { path: "broadcast", kind: "broadcast", nested: true },
+  { path: "contracts/broadcast", kind: "broadcast", nested: true },
+  { path: "packages/contracts/broadcast", kind: "broadcast", nested: true },
+  { path: "ignition/deployments", kind: "ignition" },
+];
+
+/** Network names from deployment folders: "base", "chain:8453", "sepolia". Lower case, de-duplicated. */
+export function networksOf(dirs: { kind: "named" | "broadcast" | "ignition"; entries: { name: string; type?: string; object?: { entries?: { name: string }[] } | null }[] }[]): string[] {
+  const out = new Set<string>();
+  for (const d of dirs) {
+    for (const e of d.entries) {
+      if (d.kind === "named" && (e.type === undefined || e.type === "tree")) out.add(e.name.toLowerCase());
+      if (d.kind === "ignition") { const m = e.name.match(/^chain-(\d+)$/); if (m) out.add(`chain:${m[1]}`); }
+      if (d.kind === "broadcast") for (const c of e.object?.entries ?? []) if (/^\d+$/.test(c.name)) out.add(`chain:${c.name}`);
+    }
+  }
+  return [...out].filter((n) => !/^(localhost|hardhat|local|anvil|chain:31337|chain:1337|\.|_)/.test(n)).slice(0, 30);
+}
+
+export function emailsIn(text: string): string[] {
+  const found = text.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) ?? [];
+  return [...new Set(found.map((e) => e.toLowerCase()))].filter((e) => !/example\.|noreply|users\.github|\.(png|jpg|svg)$/.test(e));
+}
+
+/* ---------------------------------------------------------------- people */
+
+export interface GitHubPerson {
+  login: string;
+  name: string | null;
+  bio: string | null;
+  company: string | null;
+  /** Always null for now: reading it needs a token scope the Actions token lacks. Commit emails are used instead. */
+  email: string | null;
+  twitter: string | null;
+  website: string | null;
+  orgs: string[];            // public org memberships, lower case
+}
+
+/** Public profiles of contributors, 40 per request. */
+export async function people(gh: GitHubClient, logins: string[]): Promise<Map<string, GitHubPerson>> {
+  const out = new Map<string, GitHubPerson>();
+  for (const batch of chunks([...new Set(logins.map((l) => l.toLowerCase()))], 40)) {
+    const parts = batch.map((l, i) => `u${i}: user(login: ${esc(l)}) { login name bio company twitterUsername websiteUrl organizations(first: 10) { nodes { login } } }`);
+    type Raw = { login: string; name: string | null; bio: string | null; company: string | null; twitterUsername: string | null; websiteUrl: string | null; organizations: { nodes: { login: string }[] } } | null;
+    let data: Record<string, Raw>;
+    try {
+      data = await gh.gql<Record<string, Raw>>(`{ ${parts.join("\n")} rateLimit { cost remaining } }`);
+    } catch (err) {
+      console.warn(`[people] batch failed: ${(err as Error).message}`);
+      continue;
+    }
+    batch.forEach((_, i) => {
+      const u = data[`u${i}`];
+      if (!u) return;
+      out.set(u.login.toLowerCase(), {
+        login: u.login.toLowerCase(), name: u.name || null, bio: u.bio || null, company: u.company || null, email: null,
+        twitter: u.twitterUsername || null, website: normaliseUrl(u.websiteUrl), orgs: u.organizations.nodes.map((o) => o.login.toLowerCase()),
       });
     });
   }

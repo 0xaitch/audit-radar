@@ -5,6 +5,7 @@ import type { ContactRow, ProjectDetail, ReportRow } from "@/lib/store.ts";
 import type { SlimReport } from "@/lib/copilot.ts";
 import { CRM_LABELS, CRM_STAGES, type CrmStage } from "@/lib/crm.ts";
 import { BANDS } from "@/lib/rubric.ts";
+import { codeSignals, networkInfo } from "@/lib/signals.ts";
 import { CHANNEL_LABELS } from "@/lib/channels.ts";
 import type { Channel } from "@/lib/store.ts";
 import {
@@ -135,6 +136,11 @@ function Overview({ d }: { d: ProjectDetail }) {
   const branches = p.repos.flatMap((r) => r.launchBranches.map((b) => ({ ...b, repo: r.name, url: `${r.url}/tree/${encodeURIComponent(b.name)}` }))).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 5);
   const releases = p.repos.flatMap((r) => r.releases.map((x) => ({ ...x, repo: r.name }))).sort((a, b) => b.date.localeCompare(a.date)).slice(0, 4);
   const flags = [...new Set(p.repos.filter((r) => r.commits90 > 0).flatMap((r) => r.readmeFlags))];
+  const recent = codeSignals(p.repos);
+  const nets = [...new Map(p.repos.flatMap((r) => r.networks ?? []).map((n) => [n.name, networkInfo(n.name)])).values()].filter((n) => n.known);
+  const mainnets = [...new Set(nets.filter((n) => n.mainnet).map((n) => n.label))];
+  const testnets = [...new Set(nets.filter((n) => !n.mainnet).map((n) => n.label))];
+  const any = branches.length || releases.length || flags.length || p.bounty || p.exploit || recent.newCode.length || nets.length;
   return (
     <>
       <p className="why-now">{p.why_now || <span className="muted">No strong trigger yet. {BANDS[p.band].hint}</span>}</p>
@@ -170,10 +176,25 @@ function Overview({ d }: { d: ProjectDetail }) {
               <div className="stats num"><span>{r.commits30} / 30d</span><span>{r.devs30} devs</span><span>★ {r.stars.toLocaleString()}</span></div>
             </div>
           )) : <p className="muted">No public repos read yet.</p>}
-          {branches.length || releases.length || flags.length ? (
+          {any ? (
             <>
               <h4 className="section-title" style={{ marginTop: 16 }}>Signals</h4>
               <ul className="list">
+                {p.exploit ? (
+                  <li className="sig-bad">
+                    {p.exploit.kind === "self" ? <>Exploited {shortDate(p.exploit.date)}</> : <>Forks <b>{p.exploit.name}</b>, exploited {shortDate(p.exploit.date)}</>}
+                    <span className="faint"> · {p.exploit.amount ? `${money(p.exploit.amount)} lost` : "loss not reported"}{p.exploit.technique ? ` · ${p.exploit.technique}` : ""}</span>
+                  </li>
+                ) : null}
+                {p.bounty ? (
+                  <li>
+                    {p.bounty.maxBounty ? `${money(p.bounty.maxBounty)} ` : ""}bug bounty on <a href={p.bounty.url} target="_blank" rel="noreferrer">{p.bounty.platform}</a>
+                    <span className="faint">{p.bounty.launchedAt ? ` · launched ${shortDate(p.bounty.launchedAt)}` : ""}</span>
+                  </li>
+                ) : null}
+                {recent.newCode.length ? <li>New contract code <span className="mono">{recent.newCode.slice(0, 4).join(", ")}</span>{recent.newCode.length > 4 ? <span className="faint"> +{recent.newCode.length - 4} more</span> : null} <span className="faint">· last 30 days</span></li> : null}
+                {mainnets.length ? <li>Deploy records for {mainnets.join(", ")}{recent.newMainnets.length ? <span className="faint"> · new: {recent.newMainnets.join(", ")}</span> : null}</li> : null}
+                {testnets.length ? <li>Testnet deploys: {testnets.slice(0, 4).join(", ")}</li> : null}
                 {branches.map((b) => <li key={b.repo + b.name}>Branch <a href={b.url} target="_blank" rel="noreferrer" className="mono">{b.name}</a> <span className="faint">in {b.repo}, {shortDate(b.date)}</span></li>)}
                 {releases.map((r) => <li key={r.repo + r.tag}>Release <a href={r.url} target="_blank" rel="noreferrer" className="mono">{r.tag}</a> <span className="faint">{shortDate(r.date)}</span></li>)}
                 {flags.length ? <li>README mentions {flags.join(", ")}</li> : null}
@@ -228,7 +249,7 @@ function People({ d, act }: { d: ProjectDetail; act: Act }) {
   return (
     <>
       <div className="toolbar">
-        <p className="muted" style={{ margin: 0, flex: 1 }}>People found by scans and on GitHub. Set one as the POC to show them in the list and use them in sequences.</p>
+        <p className="muted" style={{ margin: 0, flex: 1 }}>Found by scans, GitHub profiles and the project's website, strongest first. Set one as the POC to confirm them for sequences; remove wrong ones and they stay gone.</p>
         <button className="btn sm" onClick={() => { setAdding(true); setEdit(null); }}><Plus size={13} /> Add person</button>
       </div>
       {adding || edit ? (
@@ -255,7 +276,7 @@ function People({ d, act }: { d: ProjectDetail; act: Act }) {
               <div style={{ display: "flex", gap: 4 }}>
                 <button className="btn sm" onClick={() => act(() => setPoc(pid, c.id, !c.is_poc), c.is_poc ? "POC cleared" : "POC set")}>{c.is_poc ? "Unset POC" : "Set as POC"}</button>
                 <button className="btn ghost sm" onClick={() => { setEdit(c); setAdding(false); }}>Edit</button>
-                <button className="btn ghost sm danger" aria-label="Remove" onClick={() => act(() => deleteContact(pid, c.id), "Removed")}><Trash size={13} /></button>
+                <button className="btn ghost sm danger" aria-label={c.source === "manual" ? "Remove" : "Not them: hide"} title={c.source === "manual" ? "Remove" : "Not them: hide for good"} onClick={() => act(() => deleteContact(pid, c.id), c.source === "manual" ? "Removed" : "Hidden for good")}><Trash size={13} /></button>
               </div>
             </div>
           ))}
@@ -270,7 +291,7 @@ function People({ d, act }: { d: ProjectDetail; act: Act }) {
   );
 }
 
-const sourceLabel = (s: string) => ({ copilot: "from scan", github: "GitHub contributor", manual: "added by you", security_contact: "security contact", project: "project" } as Record<string, string>)[s] ?? s;
+const sourceLabel = (s: string) => ({ copilot: "from scan", github: "GitHub", manual: "added by you", security_contact: "security contact", project: "website" } as Record<string, string>)[s] ?? s;
 
 function ContactForm({ initial, onSave, onCancel }: { initial: ContactRow | null; onSave: (c: { name: string; role: string; x: string; email: string; telegram: string; github: string }) => void; onCancel: () => void }) {
   const [c, setC] = useState({

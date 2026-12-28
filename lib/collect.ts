@@ -1,11 +1,16 @@
 import { db } from "./db.ts";
 import { norm } from "./names.ts";
 import { isHexensClient, isIncumbent } from "./hexens.ts";
-import { llamaProjects, auditorOf, dateInUrl, type LlamaProject } from "./sources/defillama.ts";
+import { llamaProjects, hacks, auditorOf, dateInUrl, type Hack, type LlamaProject } from "./sources/defillama.ts";
 import {
-  GitHubClient, auditIndex, commitsSince, discover, owners, pickRepos, repos, LAUNCH_BRANCH, SECURITY_ORGS, CONTRACT_LANGS, CRYPTO,
-  type Discovered, type OwnerInfo, type RepoInfo,
+  GitHubClient, auditIndex, commitsSince, discover, owners, people, pickRepos, repos, LAUNCH_BRANCH, SECURITY_ORGS, CONTRACT_LANGS, CRYPTO,
+  type Discovered, type GitHubPerson, type OwnerInfo, type RepoInfo,
 } from "./sources/github.ts";
+import { immunefi, cantina, type Program } from "./sources/bounties.ts";
+import { siteChannels } from "./sources/site.ts";
+import {
+  findBounty, findCantinaContest, findExploit, githubContacts, mergeAuthors, networkInfo, siteContacts, trackRepo,
+} from "./signals.ts";
 import { addEvent, getSettings, upsertContacts, type ProjectRow, type RepoSummary } from "./store.ts";
 import { rescore } from "./scoring.ts";
 import { scanProject } from "./scanning.ts";
@@ -35,13 +40,20 @@ export async function collect(opts: CollectOptions = {}) {
     const rubric = settings.rubric;
 
     // 1. Sources
-    const [llama, found, index] = await Promise.all([
-      llamaProjects().catch((e) => { log(`DefiLlama failed: ${e.message}`); return [] as LlamaProject[]; }),
+    const [llamaAll, found, index, programs, hackList] = await Promise.all([
+      llamaProjects().catch((e) => { log(`DefiLlama failed: ${e.message}`); return { projects: [] as LlamaProject[], names: new Map<string, string>() }; }),
       discover(gh).catch((e) => { log(`discovery failed: ${e.message}`); return [] as Discovered[]; }),
       auditIndex(gh).catch((e) => { log(`audit index failed: ${e.message}`); return []; }),
+      Promise.all([
+        immunefi().catch((e) => { log(`Immunefi failed: ${e.message}`); return [] as Program[]; }),
+        cantina().catch((e) => { log(`Cantina failed: ${e.message}`); return [] as Program[]; }),
+      ]).then((xs) => xs.flat()),
+      hacks().catch((e) => { log(`DefiLlama hacks failed: ${e.message}`); return [] as Hack[]; }),
     ]);
+    const llama = llamaAll.projects;
     stats.llama = llama.length; stats.discovered = found.length; stats.auditIndex = index.length;
-    log(`DefiLlama ${llama.length} owners, discovery ${found.length} orgs, audit index ${index.length} entries`);
+    stats.programs = programs.length; stats.hacks = hackList.length;
+    log(`DefiLlama ${llama.length} owners, discovery ${found.length} orgs, audit index ${index.length} entries, ${programs.length} bounty/contest programs, ${hackList.length} exploits in 90 days`);
     await storeAuditIndex(index);
 
     // 2. Who to read this run
@@ -73,7 +85,9 @@ export async function collect(opts: CollectOptions = {}) {
       return age >= every * 0.9 ? { o, rank: 1 + 1 / (1 + age) - p.score / 1000 } : null;
     };
     const fresh = (o: string) => (llamaBy.get(o)?.tvl ?? 0) + (foundBy.get(o)?.stars ?? 0) * 1e4;
-    const picked = [...candidates]
+    // OWNERS=a,b,c reads exactly those owners (for checking a change by hand).
+    const only = (process.env.OWNERS ?? "").split(",").map((o) => o.trim().toLowerCase()).filter(Boolean);
+    const picked = only.length ? only : [...candidates]
       .map(due)
       .filter((x): x is { o: string; rank: number } => !!x)
       .sort((a, b) => a.rank - b.rank || fresh(b.o) - fresh(a.o))
@@ -101,6 +115,7 @@ export async function collect(opts: CollectOptions = {}) {
     log(`read ${ownerInfo.size} owners, ${repoInfo.length} repos (${gh.calls} GitHub calls, ${gh.pointsUsed} points)`);
 
     // 4. Assemble each project, find its last audit, save, note changes
+    const today = new Date().toISOString().slice(0, 10);
     const sinceWanted: { owner: string; name: string; since: string; key: string }[] = [];
     const staged: { key: string; row: Partial<ProjectRow>; prev?: ProjectRow; repos: RepoInfo[] }[] = [];
     for (const login of picked) {
@@ -114,12 +129,16 @@ export async function collect(opts: CollectOptions = {}) {
       const name = l?.name ?? info.name ?? info.login;
       const prev = existing.get(`gh:${login}`);
       const audit = findAudit(name, login, rs, l, index);
-      const contest = findContest(name, login, index);
+      const website = prev?.website ?? l?.website ?? info.website;
+      const match = { github_owner: login, website, name };
+      const contest = findContest(name, login, index) ?? findCantinaContest(match, programs);
+      const llamaIds = l?.ids ?? prev?.llama_ids ?? [];
+      const forkedFrom = l?.forkedFrom ?? prev?.forked_from ?? [];
       const row: Partial<ProjectRow> = {
         key: `gh:${login}`,
         name: prev?.name && prev.name !== prev.github_owner ? prev.name : name,
         llama_slug: l?.slug ?? prev?.llama_slug ?? null,
-        website: prev?.website ?? l?.website ?? info.website,
+        website,
         twitter: prev?.twitter ?? l?.twitter ?? info.twitter,
         github_owner: login,
         description: l?.description ?? info.description ?? foundBy.get(login)?.description ?? null,
@@ -129,10 +148,14 @@ export async function collect(opts: CollectOptions = {}) {
         tvl: l ? l.tvl : prev?.tvl ?? null,
         tvl_change_7d: l?.tvlChange7d ?? null,
         is_fork: l?.isFork ?? false,
-        repos: rs.map(summarise),
+        repos: rs.map((r) => summarise(r, prev?.repos.find((x) => x.name === r.name), today)),
         activity: activityOf(rs, info),
         audit,
         contest,
+        llama_ids: llamaIds,
+        forked_from: forkedFrom,
+        bounty: findBounty(match, programs),
+        exploit: findExploit({ name, llama_ids: llamaIds, forked_from: forkedFrom }, hackList, llamaAll.names),
         hexens_client: isHexensClient(name, settings.extraClients) || isHexensClient(login, settings.extraClients),
       };
       staged.push({ key: row.key!, row, prev, repos: rs });
@@ -146,22 +169,51 @@ export async function collect(opts: CollectOptions = {}) {
     }
 
     let created = 0, significant = 0;
+    const saved: { id: number; band: string; s: (typeof staged)[number] }[] = [];
     for (const s of staged) {
       const id = await saveProject(s.row, s.prev);
       if (!s.prev) created++;
       const a = await rescore(id, rubric, settings.extraIncumbents);
       if (!a) continue;
+      saved.push({ id, band: a.band, s });
       const changes = diff(s.prev, s.row, a.band);
       for (const c of changes) {
         await addEvent(id, c);
         if (c.significant) significant++;
       }
-      // Top contributors as POC candidates (public GitHub logins only)
-      const devs = (s.row.activity?.devs ?? []).filter((d) => /^[a-z0-9-]+$/i.test(d) && !d.includes("@")).slice(0, 5);
-      await upsertContacts(id, devs.map((d) => ({ dedupe: `gh:${d}`, name: null, role: "Core contributor", source: "github", github: d, url: `https://github.com/${d}`, confidence: "medium", evidence: "Committed to the main repos in the last 30 days" })));
     }
     stats.created = created; stats.significant = significant;
     log(`saved ${staged.length} projects (${created} new, ${significant} significant changes)`);
+
+    // 4b. Contact discovery for leads: top committers' public GitHub profiles, then the project's own website.
+    const LEADS = new Set(["B", "C", "D", "client"]);
+    const leads = saved.filter((x) => LEADS.has(x.band));
+    const authorsBy = new Map(saved.map((x) => [x.id, mergeAuthors(x.s.repos)]));
+    const logins = leads.flatMap((x) => (authorsBy.get(x.id) ?? []).filter((a) => a.login && a.commits >= 2).slice(0, 4).map((a) => a.login!));
+    const profiles = logins.length ? await people(gh, logins).catch((e) => { log(`profiles failed: ${e.message}`); return new Map<string, GitHubPerson>(); }) : new Map<string, GitHubPerson>();
+    const touched = new Set<number>();
+    for (const x of saved) {
+      const found = githubContacts(
+        { github_owner: x.s.row.github_owner ?? null, name: x.s.row.name ?? "", website: x.s.row.website ?? null },
+        authorsBy.get(x.id) ?? [], LEADS.has(x.band) ? profiles : new Map(), LEADS.has(x.band) ? 4 : 3);
+      if (found.length) { await upsertContacts(x.id, found); touched.add(x.id); }
+    }
+    const siteDue = leads
+      .filter((x) => x.s.row.website && (!x.s.prev?.site_checked_at || Date.now() - Date.parse(x.s.prev.site_checked_at) > 30 * 86_400_000))
+      .slice(0, Number(process.env.SITE_BUDGET ?? 80));
+    let siteFound = 0;
+    for (let i = 0; i < siteDue.length; i += 8) {
+      await Promise.all(siteDue.slice(i, i + 8).map(async (x) => {
+        const ch = await siteChannels(x.s.row.website!).catch(() => null);
+        const repoSec = [...new Set(x.s.repos.flatMap((r) => r.securityEmails))];
+        const found = siteContacts({ name: x.s.row.name ?? "" }, ch ?? { emails: [], securityEmails: [], telegram: [], twitter: null }, repoSec);
+        if (found.length) { await upsertContacts(x.id, found); touched.add(x.id); siteFound += found.length; }
+        await conn.query(`update projects set site_checked_at = now(), twitter = coalesce(twitter, $2) where id = $1`, [x.id, ch?.twitter ?? null]);
+      }));
+    }
+    for (const id of touched) await rescore(id, rubric, settings.extraIncumbents);
+    stats.profiles = profiles.size; stats.sitesRead = siteDue.length; stats.siteContacts = siteFound;
+    log(`contacts: ${profiles.size} GitHub profiles, ${siteDue.length} websites read, ${siteFound} team channels found`);
 
     // 5. Automatic copilot scans: the freshest strong leads without a recent report
     if (autoScans > 0) {
@@ -204,8 +256,10 @@ function languagesOf(rs: RepoInfo[]): string[] {
   return seen.slice(0, 6);
 }
 
-function summarise(r: RepoInfo): RepoSummary {
+function summarise(r: RepoInfo, prev: RepoSummary | undefined, today: string): RepoSummary {
   return {
+    ...trackRepo(prev, r, today),
+    securityEmails: r.securityEmails,
     name: r.name, url: r.url, stars: r.stars, pushedAt: r.pushedAt, languages: r.languages.slice(0, 4),
     commits30: r.commits30, commits90: r.commits90, devs30: r.devs30.length,
     launchBranches: r.branches.filter((b) => LAUNCH_BRANCH.test(b.name)).slice(0, 6),
@@ -276,8 +330,9 @@ async function storeAuditIndex(index: IndexEntry[]) {
 const COLUMNS = [
   "name", "llama_slug", "website", "twitter", "github_owner", "description", "category", "chains", "languages", "tvl",
   "tvl_change_7d", "is_fork", "repos", "activity", "audit", "commits_since_audit", "contest", "hexens_client",
+  "llama_ids", "forked_from", "bounty", "exploit",
 ] as const;
-const JSON_COLS = new Set(["repos", "activity", "audit", "contest"]);
+const JSON_COLS = new Set(["repos", "activity", "audit", "contest", "bounty", "exploit"]);
 
 async function saveProject(row: Partial<ProjectRow>, prev?: ProjectRow): Promise<number> {
   const conn = await db();
@@ -350,6 +405,37 @@ export function diff(prev: ProjectRow | undefined, next: Partial<ProjectRow>, ba
   }
   if (next.audit && (next.audit.url !== prev.audit?.url) && (next.audit.date ?? "") > (prev.audit?.date ?? "")) {
     out.push({ kind: "audit", title: `Audit found${next.audit.auditor ? `: ${next.audit.auditor}` : ""}`, detail: next.audit.possible ? "Possible match by name" : null, url: next.audit.url });
+  }
+  for (const r of next.repos ?? []) {
+    const before = prev.repos.find((x) => x.name === r.name);
+    if (!before?.codeEntries) continue; // first reading with code tracking: baseline only
+    const added = (r.codeAdded ?? []).filter((x) => !(before.codeAdded ?? []).some((y) => y.name === x.name));
+    if (added.length) {
+      const names = added.map((x) => x.name.replace(/\/$/, "").split("/").pop()!);
+      out.push({
+        kind: "code", title: `New contract code: ${names.slice(0, 3).join(", ")}${names.length > 3 ? ` +${names.length - 3} more` : ""}`,
+        detail: r.name, url: r.url, significant: leadBand,
+      });
+    }
+    const nets = (r.networks ?? []).filter((n) => before.networks && !before.networks.some((b) => b.name === n.name)).map((n) => networkInfo(n.name)).filter((n) => n.known);
+    const mainnets = nets.filter((n) => n.mainnet).map((n) => n.label);
+    const testnets = nets.filter((n) => !n.mainnet).map((n) => n.label);
+    if (mainnets.length) out.push({ kind: "deploy", title: `Deploy records for ${mainnets.join(", ")}`, detail: `${r.name} · mainnet`, url: r.url, significant: leadBand });
+    if (testnets.length) out.push({ kind: "deploy", title: `Testnet deploy: ${testnets.join(", ")}`, detail: r.name, url: r.url, significant: false });
+  }
+  if (next.bounty && next.bounty.url !== prev.bounty?.url) {
+    const fresh = next.bounty.launchedAt && Date.now() - Date.parse(next.bounty.launchedAt) < 60 * 86_400_000;
+    const size = next.bounty.maxBounty ? `$${compact(next.bounty.maxBounty)} ` : "";
+    out.push({
+      kind: "bounty", title: fresh ? `Launched a ${size}bug bounty on ${next.bounty.platform}` : `Has a ${size}bug bounty on ${next.bounty.platform}`,
+      detail: "A security budget, and code that is live or about to be", url: next.bounty.url, significant: leadBand && !!fresh,
+    });
+  }
+  if (next.exploit && (next.exploit.name !== prev.exploit?.name || next.exploit.date !== prev.exploit?.date)) {
+    const lost = next.exploit.amount ? `$${compact(next.exploit.amount)} lost` : "Loss not reported";
+    out.push(next.exploit.kind === "self"
+      ? { kind: "exploit", title: `Exploited on ${next.exploit.date}`, detail: [lost, next.exploit.technique].filter(Boolean).join(" · "), significant: true }
+      : { kind: "exploit", title: `${next.exploit.name} was exploited: this project forks its code`, detail: [lost, next.exploit.technique, next.exploit.date].filter(Boolean).join(" · "), significant: leadBand });
   }
   if (next.contest && next.contest.url !== prev.contest?.url) {
     out.push({ kind: "contest", title: `Public ${next.contest.platform} contest`, detail: "Visible to every firm now", url: next.contest.url });

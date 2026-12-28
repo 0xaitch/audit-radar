@@ -7,6 +7,7 @@ import { baseName } from "../names.ts";
  */
 
 interface RawProtocol {
+  id?: string;
   name: string;
   slug: string;
   url?: string;
@@ -38,12 +39,47 @@ export interface LlamaProject {
   isFork: boolean;
   auditLinks: string[];
   listedAt: string | null;
+  /** DefiLlama ids of its protocols and their parents ("2269", "parent#curve-finance"): how exploits are matched. */
+  ids: string[];
+  /** The protocols its code was forked from, as DefiLlama names them ("Uniswap V2"). */
+  forkedFrom: string[];
 }
 
-export async function llamaProjects(): Promise<LlamaProject[]> {
+export async function llamaProjects(): Promise<{ projects: LlamaProject[]; names: Map<string, string> }> {
   const res = await fetch("https://api.llama.fi/protocols", { headers: { "user-agent": "audit-radar" } });
   if (!res.ok) throw new Error(`DefiLlama protocols: ${res.status}`);
-  return groupByOwner((await res.json()) as RawProtocol[]);
+  const list = (await res.json()) as RawProtocol[];
+  // id → name, so an exploit's protocol id can be compared with other projects' "forked from" names.
+  const names = new Map<string, string>();
+  for (const p of list) if (p.id) names.set(p.id, p.name);
+  return { projects: groupByOwner(list), names };
+}
+
+export interface Hack {
+  date: string;              // ISO day
+  name: string;
+  amount: number | null;
+  technique: string | null;
+  classification: string | null;
+  chains: string[];
+  llamaId: string | null;
+  parentId: string | null;
+  language: string | null;
+}
+
+/** DefiLlama's free list of exploits, newest last. Only the last `days` are kept. */
+export async function hacks(days = 90): Promise<Hack[]> {
+  const res = await fetch("https://api.llama.fi/hacks", { headers: { "user-agent": "audit-radar" } });
+  if (!res.ok) throw new Error(`DefiLlama hacks: ${res.status}`);
+  const raw = (await res.json()) as { date: number; name: string; amount: number | null; technique: string | null; classification: string | null; chain?: string[]; defillamaId?: string | number | null; parentProtocolId?: string | null; language?: string | null; targetType?: string | null }[];
+  const cutoff = Date.now() / 1000 - days * 86_400;
+  return raw
+    .filter((h) => h.date >= cutoff && h.targetType !== "CEX")
+    .map((h) => ({
+      date: new Date(h.date * 1000).toISOString().slice(0, 10), name: h.name, amount: h.amount ?? null, technique: h.technique ?? null,
+      classification: h.classification ?? null, chains: h.chain ?? [], llamaId: h.defillamaId == null ? null : String(h.defillamaId),
+      parentId: h.parentProtocolId ?? null, language: h.language ?? null,
+    }));
 }
 
 export function groupByOwner(list: RawProtocol[]): LlamaProject[] {
@@ -75,6 +111,8 @@ export function groupByOwner(list: RawProtocol[]): LlamaProject[] {
       isFork: ps.every((p) => (p.forkedFrom?.length ?? 0) > 0),
       auditLinks: [...new Set(ps.flatMap((p) => p.audit_links ?? []))],
       listedAt: firstListed(ps),
+      ids: [...new Set(ps.flatMap((p) => [p.id, p.parentProtocol]).filter((x): x is string => !!x))],
+      forkedFrom: [...new Set(ps.flatMap((p) => p.forkedFrom ?? []))],
     });
   }
   return out;

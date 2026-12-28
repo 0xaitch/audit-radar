@@ -370,6 +370,8 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 .list { margin: 0; padding-left: 18px; }
 .list li { margin: 4px 0; }
 .list li::marker { color: var(--ink-3); }
+.list li.sig-bad { color: var(--critical-ink); }
+.list li.sig-bad::marker { color: var(--critical); }
 .draft { white-space: pre-wrap; font-size: 13px; line-height: 1.55; }
 
 .plan { border: 1px solid var(--line); border-radius: 9px; padding: 10px 11px; background: var(--surface-2); }

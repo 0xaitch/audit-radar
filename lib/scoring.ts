@@ -2,9 +2,12 @@ import { db } from "./db.ts";
 import { assess, type Signals, type RubricSettings } from "./rubric.ts";
 import { isHexensClient, isIncumbent } from "./hexens.ts";
 import type { ProjectRow } from "./store.ts";
+import { codeSignals } from "./signals.ts";
 
 /** The rubric's view of a stored project. */
-export function signalsOf(p: ProjectRow, people: { contacts: number; hasPoc: boolean }, extraIncumbents: string[] = []): Signals {
+type People = { contacts: number; reachable: number; hasPoc: boolean };
+
+export function signalsOf(p: ProjectRow, people: People, extraIncumbents: string[] = []): Signals {
   const since60 = Date.now() - 60 * 86_400_000;
   const since30 = Date.now() - 30 * 86_400_000;
   const launch = p.repos.flatMap((r) => r.launchBranches.filter((b) => Date.parse(b.date) >= since60).map((b) => b.name));
@@ -34,7 +37,11 @@ export function signalsOf(p: ProjectRow, people: { contacts: number; hasPoc: boo
     audit: p.audit,
     commitsSinceAudit: p.commits_since_audit,
     contest: p.contest,
+    ...codeSignals(p.repos),
+    bounty: p.bounty,
+    exploit: p.exploit,
     contacts: people.contacts,
+    reachable: people.reachable,
     hasPoc: people.hasPoc,
   };
 }
@@ -49,9 +56,9 @@ export async function rescore(id: number, rubric: RubricSettings, extraIncumbent
   const conn = await db();
   const [p] = await conn.query<ProjectRow>(`select * from projects where id = $1`, [id]);
   if (!p) return null;
-  const [c] = await conn.query<{ n: number; poc: boolean }>(
-    `select count(*)::int as n, coalesce(bool_or(is_poc), false) as poc from contacts where project_id = $1`, [id]);
-  const a = assess(signalsOf(p, { contacts: c?.n ?? 0, hasPoc: c?.poc ?? false }, extraIncumbents), rubric);
+  const [c] = await conn.query<{ n: number; reach: number; poc: boolean }>(
+    `select count(*)::int as n, count(*) filter (where x is not null or email is not null or telegram is not null)::int as reach, coalesce(bool_or(is_poc), false) as poc from contacts where project_id = $1 and not dismissed`, [id]);
+  const a = assess(signalsOf(p, { contacts: c?.n ?? 0, reachable: c?.reach ?? 0, hasPoc: c?.poc ?? false }, extraIncumbents), rubric);
   await conn.query(`update projects set band = $2, score = $3, breakdown = $4::jsonb, why_now = $5 where id = $1`,
     [id, a.band, a.score, JSON.stringify(a.factors), a.whyNow]);
   return a;
@@ -61,13 +68,13 @@ export async function rescore(id: number, rubric: RubricSettings, extraIncumbent
 export async function rescoreAll(rubric: RubricSettings, extraClients: string[] = [], extraIncumbents: string[] = []) {
   const conn = await db();
   const rows = await conn.query<ProjectRow>(`select * from projects`);
-  const counts = new Map((await conn.query<{ project_id: number; n: number; poc: boolean }>(
-    `select project_id, count(*)::int as n, coalesce(bool_or(is_poc), false) as poc from contacts group by project_id`)).map((c) => [c.project_id, c]));
+  const counts = new Map((await conn.query<{ project_id: number; n: number; reach: number; poc: boolean }>(
+    `select project_id, count(*)::int as n, count(*) filter (where x is not null or email is not null or telegram is not null)::int as reach, coalesce(bool_or(is_poc), false) as poc from contacts where not dismissed group by project_id`)).map((c) => [c.project_id, c]));
   const ids: number[] = [], bands: string[] = [], scores: number[] = [], breakdowns: string[] = [], whys: string[] = [], clients: boolean[] = [];
   for (const p of rows) {
     p.hexens_client = isHexensClient(p.name, extraClients) || (!!p.github_owner && isHexensClient(p.github_owner, extraClients));
     const c = counts.get(p.id);
-    const a = assess(signalsOf(p, { contacts: c?.n ?? 0, hasPoc: c?.poc ?? false }, extraIncumbents), rubric);
+    const a = assess(signalsOf(p, { contacts: c?.n ?? 0, reachable: c?.reach ?? 0, hasPoc: c?.poc ?? false }, extraIncumbents), rubric);
     ids.push(p.id); bands.push(a.band); scores.push(a.score); breakdowns.push(JSON.stringify(a.factors)); whys.push(a.whyNow); clients.push(p.hexens_client);
   }
   for (let i = 0; i < ids.length; i += 1000) {

@@ -78,7 +78,16 @@ export interface Signals {
   audit?: { date?: string | null; auditor?: string | null; possible?: boolean } | null;
   commitsSinceAudit?: number | null;
   contest?: { platform: string; date?: string | null } | null;
+  /** Contract files or folders that appeared in the last 30 days. */
+  newCode?: string[];
+  /** Networks with deployment records first seen in the last 60 days. */
+  newMainnets?: string[];
+  newTestnets?: string[];
+  bounty?: { platform: string; maxBounty?: number | null; launchedAt?: string | null } | null;
+  exploit?: { kind: "self" | "fork"; name: string; date: string; amount?: number | null } | null;
   contacts: number;
+  /** People with a way to message them: X, email or Telegram. */
+  reachable?: number;
   hasPoc: boolean;
 }
 
@@ -172,13 +181,47 @@ export function assess(s: Signals, r: RubricSettings = DEFAULT_RUBRIC, now = new
   const pre = s.readmeFlags.filter((f) => ["testnet", "coming soon", "unaudited", "beta"].includes(f));
   if (pre.length) { timing += 5; timingWhy.push(`README: ${pre.join(", ")}`); reasons.push({ weight: 5, text: `README says ${pre[0]}` }); }
   if ((s.tvlChange7d ?? 0) >= 50 && (s.tvl ?? 0) >= 1e6) { timing += 5; timingWhy.push(`TVL +${Math.round(s.tvlChange7d!)}% in 7d`); reasons.push({ weight: 7, text: `TVL up ${Math.round(s.tvlChange7d!)}% in a week` }); }
+  const newCode = s.newCode ?? [];
+  if (newCode.length) {
+    timing += 5;
+    const names = `${newCode.slice(0, 2).join(", ")}${newCode.length > 2 ? ` +${newCode.length - 2}` : ""}`;
+    timingWhy.push(`new contracts: ${names}`);
+    reasons.push({ weight: 8, text: `new contract code (${names})` });
+  }
+  if (s.newMainnets?.length) {
+    timing += 6; timingWhy.push(`deploying to ${s.newMainnets.slice(0, 2).join(", ")}`);
+    reasons.push({ weight: 9, text: `new deploy records for ${s.newMainnets.slice(0, 2).join(" and ")} mainnet` });
+  } else if (s.newTestnets?.length) {
+    timing += 3; timingWhy.push(`testnet deploy (${s.newTestnets[0]})`);
+    reasons.push({ weight: 5, text: `deploying to ${s.newTestnets[0]}` });
+  }
+  const bountyAge = s.bounty?.launchedAt ? (now.getTime() - Date.parse(s.bounty.launchedAt)) / DAY : undefined;
+  if (s.bounty && bountyAge !== undefined && bountyAge <= 90) {
+    const size = s.bounty.maxBounty ? `$${compact(s.bounty.maxBounty)} ` : "";
+    timing += 4; timingWhy.push(`${size}${s.bounty.platform} bounty launched`);
+    reasons.push({ weight: 6, text: `launched a ${size}${s.bounty.platform} bug bounty` });
+  }
+  const exploitAge = s.exploit ? (now.getTime() - Date.parse(s.exploit.date)) / DAY : undefined;
+  if (s.exploit && exploitAge !== undefined) {
+    const lost = s.exploit.amount ? ` ($${compact(s.exploit.amount)})` : "";
+    if (s.exploit.kind === "self" && exploitAge <= 90) {
+      timing += 8; timingWhy.push(`exploited ${Math.max(0, Math.round(exploitAge))}d ago${lost}`);
+      reasons.push({ weight: 10, text: `exploited ${Math.max(0, Math.round(exploitAge))} days ago${lost}` });
+    } else if (s.exploit.kind === "fork" && exploitAge <= 30) {
+      timing += 5; timingWhy.push(`forked code exploited: ${s.exploit.name}`);
+      reasons.push({ weight: 7, text: `${s.exploit.name}, whose code it forks, was exploited${lost}` });
+    }
+  }
   factors.push({ key: "timing", label: "Timing", points: Math.min(15, timing), max: 15, why: timingWhy.join(" · ") || "No launch signal yet" });
 
   // Reachability
-  const reach = Math.min(10, (s.website ? 3 : 0) + (s.twitter ? 3 : 0) + (s.contacts > 0 ? 3 : 0) + (s.hasPoc ? 1 : 0));
+  // People only count fully when there's a way to message them (X, email, Telegram); a bare GitHub login counts a little.
+  const reachable = s.reachable ?? s.contacts;
+  const people = reachable > 0 ? 3 : s.contacts > 0 ? 1 : 0;
+  const reach = Math.min(10, (s.website ? 3 : 0) + (s.twitter ? 3 : 0) + people + (s.hasPoc ? 1 : 0));
   factors.push({
     key: "reach", label: "Reach", points: reach, max: 10,
-    why: [s.website && "website", s.twitter && "X", s.contacts && `${s.contacts} people`, s.hasPoc && "POC set"].filter(Boolean).join(", ") || "No public contact yet",
+    why: [s.website && "website", s.twitter && "X", s.contacts && (reachable ? `${reachable} reachable ${reachable === 1 ? "person" : "people"}` : `${s.contacts} on GitHub only`), s.hasPoc && "POC set"].filter(Boolean).join(", ") || "No public contact yet",
   });
 
   // Penalties: already visible to every firm, or freshly audited by someone else

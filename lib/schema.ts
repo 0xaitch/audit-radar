@@ -149,4 +149,14 @@ export const SCHEMA: string[][] = [
       last_used_at timestamptz
     )`,
   ],
+  [
+    // Timing signals: bug bounties, exploits (its own or of the code it forked), and the DefiLlama ids that match them.
+    `alter table projects add column if not exists llama_ids text[] not null default '{}'`,
+    `alter table projects add column if not exists forked_from text[] not null default '{}'`,
+    `alter table projects add column if not exists bounty jsonb`,
+    `alter table projects add column if not exists exploit jsonb`,
+    `alter table projects add column if not exists site_checked_at timestamptz`,
+    // Contact discovery: a found person you removed stays removed on later runs.
+    `alter table contacts add column if not exists dismissed boolean not null default false`,
+  ],
 ];

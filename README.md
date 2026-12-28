@@ -14,6 +14,9 @@ flowchart LR
     LL[DefiLlama<br/>protocols, TVL, audit links]
     GH[GitHub<br/>search, repos, commits,<br/>branches, releases]
     AI[Public audit report lists<br/>Cyfrin, Pashov, Trail of Bits,<br/>Hexens, Code4rena, Sherlock]
+    BB[Immunefi · Cantina<br/>bounties and contests]
+    HK[DefiLlama hacks<br/>recent exploits]
+    WS[Project websites<br/>security.txt, team channels]
   end
 
   subgraph Daily["GitHub Actions · daily 05:17 UTC"]
@@ -33,6 +36,9 @@ flowchart LR
   LL --> C
   GH --> C
   AI --> C
+  BB --> C
+  HK --> C
+  WS --> C
   C -->|score, diff, save| DB
   C -->|up to 10 auto scans| CP
   CP -->|report, people, funding| DB
@@ -58,10 +64,12 @@ The collector and the dashboard share the same code in `lib/`. The collector wri
 
 `.github/workflows/collect.yml` runs `node scripts/collect.ts` every day at 05:17 UTC. (Off the hour, because GitHub delays on-the-hour schedules.) It can also be started from **Actions → Collect leads → Run workflow**, with a different number of scans. A run takes about 5–15 minutes; the logic lives in `lib/collect.ts`.
 
-**Step 1: gather candidates.** Three sources are fetched in parallel:
+**Step 1: gather candidates and signals.** These sources are fetched in parallel:
 - **DefiLlama** `/protocols` (`lib/sources/defillama.ts`): every listed protocol with a GitHub org, TVL, 7-day TVL change, chains, category, the audit links it lists, and whether it is a fork. Protocols are grouped by GitHub owner.
 - **GitHub discovery** (`lib/sources/github.ts → discover`): repository search by contract language and topic, e.g. Solidity, Vyper, Move, Cairo, Circom, Noir, Rust with solana/zk/rollup topics, Go with ethereum topics. It keeps organisations only, and drops known non-products such as tooling or security firms.
 - **Audit index** (`auditIndex`): names of projects in public audit report lists from Cyfrin, Pashov, Trail of Bits, Hexens' own reports, Code4rena and Sherlock contests. Used later to tell whether a project has been audited, and by whom.
+- **Bug bounties and contests** (`lib/sources/bounties.ts`): Immunefi's public bounty list and Cantina's open bounties and contests. Matched to projects by GitHub owner, then website domain.
+- **Exploits** (`hacks` in `lib/sources/defillama.ts`): DefiLlama's list of hacks in the last 90 days, matched by DefiLlama protocol id.
 
 **Step 2: choose who to read this run.** Candidates are DefiLlama owners (incumbents only if they are Hexens clients), discovered orgs and every project already tracked. Orgs marked as not crypto are skipped for 30 days. Each run reads at most `OWNER_BUDGET` owners (400), in this order:
 - New projects first.
@@ -73,13 +81,29 @@ The collector and the dashboard share the same code in `lib/`. The collector wri
 - recent branches, keeping only launch-like ones (`v2`, `mainnet`, `launch`, `audit-fix`, `pre-audit` and similar, never bot branches);
 - feature releases (patch-only and nightly releases are ignored);
 - an `audits/` folder and flags in the README (testnet, beta, mainnet);
-- topics and languages.
+- topics and languages;
+- committers in the last 30 days, ranked by commits, with their commit emails;
+- the top of the contract folders (`contracts/`, `src/`, `programs/`, …), to notice new contract files;
+- deployment records: hardhat-deploy `deployments/<network>`, Foundry `broadcast/<script>/<chainId>` and Ignition `chain-<id>` folders, to notice new networks;
+- `SECURITY.md`, for a security contact.
 
 Orgs that turn out not to be crypto, and aren't on DefiLlama, are marked and skipped.
 
-**Step 4: work out the audit position.** The last public audit comes from the repo's `audits/` folder, DefiLlama's audit links and the audit index. A match by name alone is marked *possible* (shown with a `?`). From the audit date, the collector counts **commits since audit** across the main repos. Live public audit contests (Code4rena, Sherlock) are detected too, because a project in a contest is less likely to buy a private audit.
+**Step 4: work out the audit position.** The last public audit comes from the repo's `audits/` folder, DefiLlama's audit links and the audit index. A match by name alone is marked *possible* (shown with a `?`). From the audit date, the collector counts **commits since audit** across the main repos. Live public audit contests (Code4rena, Sherlock, Cantina) are detected too, because a project in a contest is less likely to buy a private audit.
 
-**Step 5: score, compare, save.** Each project is scored (see below) and compared with its previous state. Meaningful changes become **events**, e.g. a new launch branch, a feature release, a new README flag, a commit spike, a TVL jump, moving up a band, a newly found audit, or crossing 100 commits since the last audit. Significant events move the lead to the top of the *Changed* queue. Top GitHub contributors are saved as possible contacts. Run statistics go into `runs` (without project names, because the repo and its Action logs are public).
+**Step 5: score, compare, save.** Each project is scored (see below) and compared with its previous state. Meaningful changes become **events**, e.g. a new launch branch, a feature release, a new README flag, a commit spike, a TVL jump, moving up a band, a newly found audit, or crossing 100 commits since the last audit. Timing signals add more (`lib/signals.ts`):
+- **New contract code:** contract files or folders that weren't there at the last reading. Tests, mocks and scripts don't count, and a restructure that moves dozens of files at once is ignored.
+- **New deployment networks:** a mainnet the deploy records didn't have before. Testnets are noted on the timeline without moving the lead.
+- **A new bug bounty:** launched in the last 60 days. It means a security budget, and code that is live or about to be.
+- **An exploit:** the project's own in the last 90 days, or one in the last 30 days of a protocol it forked, which often shares the bug.
+
+The first reading of a repo is a baseline: nothing in it counts as new, so old projects don't all look as if they just shipped. Significant events move the lead to the top of the *Changed* queue. Run statistics go into `runs` (without project names, because the repo and its Action logs are public).
+
+**Step 5b: find people.** For every lead (growth, emerging, scaling or client):
+- **GitHub:** the top four committers' public profiles give their name, X handle, company, bio and public org memberships. The bio gives a role ("Co-founder & CTO"). Someone whose company is another firm is marked as a likely contractor. A commit email counts only when it's on the project's own domain, i.e. a work address.
+- **The website:** the homepage and `/.well-known/security.txt` give team inboxes (partnerships, hello, security), the project's Telegram group and its X account. Hiring, legal and press inboxes and announcement channels are left out. Each site is read at most once every 30 days, 80 sites per run.
+
+Each person gets a confidence: **strong** for a founder or lead tied to the project, **weak** for a likely contractor. People you remove stay hidden on later runs.
 
 **Step 6: automatic scans.** Up to `AUTO_SCANS` (default 10) of the best leads are sent to the copilot for a full scan: growth, emerging or scaling bands, score 45 or more, not scanned in the last 30 days. See [Scans](#3-scans-through-the-copilot).
 
@@ -108,8 +132,8 @@ The rubric is built from Hexens' 228 public audit reports. Most new Hexens clien
 | Code since audit | 20 | Many commits since the last public audit, or no public audit at all |
 | Activity | 15 | Commits and active developers in the last 30 days |
 | Fit | 15 | Languages and categories Hexens wants most (Rust, Move, Cairo, Circom, Noir, Go, Vyper; Solidity in restaking, bridges and similar) |
-| Timing | 15 | Launch branches, feature releases, testnet-to-mainnet signals, TVL jumps |
-| Reach | 10 | A website, an X account and people we can contact |
+| Timing | 15 | Launch branches, feature releases, README launch words, TVL jumps, new contract code (+5), a new mainnet deploy (+6, testnet +3), a bounty launched in 90 days (+4), its own exploit in 90 days (+8) or its fork source's in 30 days (+5) |
+| Reach | 10 | A website, an X account and people we can message (an X handle, email or Telegram; a GitHub login alone counts 1) |
 | Penalties | negative | A live public contest (−15), an audit in the last 90 days (−10) |
 
 Each lead shows this breakdown, with the reason for every part, under **Overview → Why this score**. The one-line **why now** at the top of each lead is built from the strongest of these signals.
@@ -191,9 +215,9 @@ Neon Postgres in production. Locally, with no `DATABASE_URL`, an embedded PGlite
 
 | Table | Holds |
 |---|---|
-| `projects` | One row per project (key `gh:<owner>`): links, TVL, chains, languages, repos summary, band, score and breakdown, why-now, audit, commits since audit, contest, funding, CRM stage, next step, notes, star or hidden flags |
+| `projects` | One row per project (key `gh:<owner>`): links, TVL, chains, languages, repos summary (with contract entries and deploy networks), band, score and breakdown, why-now, audit, commits since audit, contest, bounty, exploit, DefiLlama ids and fork sources, funding, CRM stage, next step, notes, star or hidden flags |
 | `events` | What changed and when; significant ones drive the *Changed* queue |
-| `contacts` | People per project from scans, GitHub or added by you; one can be the POC |
+| `contacts` | People per project from scans, GitHub profiles, the project's website or added by you; one can be the POC; found people you remove are kept as hidden so they don't come back |
 | `reports` | Slimmed copilot scan reports (latest 3 per project) |
 | `sequences` | Outreach templates (steps with day, platform, subject, body) |
 | `enrollments` / `tasks` | A sequence started for a person, and its dated steps with drafts |
@@ -216,7 +240,10 @@ proxy.ts                        login gate for every page
 lib/
   collect.ts                    the daily pipeline: candidates → read → audit → score → events → scans
   sources/github.ts             GitHub search, batched GraphQL reads, launch-branch rules, audit index
-  sources/defillama.ts          DefiLlama protocols, grouping by GitHub owner, auditor names
+  sources/defillama.ts          DefiLlama protocols, grouping by GitHub owner, auditor names, hacks
+  sources/bounties.ts           Immunefi and Cantina bounties and contests
+  sources/site.ts               team channels from a project's homepage and security.txt
+  signals.ts                    bounty, exploit, new-code and deploy matching; suggested people
   rubric.ts, scoring.ts         bands, score parts, re-scoring
   hexens.ts                     Hexens client list, incumbents, firm profile for scans
   names.ts                      name normalising for matching projects across sources
@@ -248,7 +275,7 @@ Needs Node 22.18 or newer (the workflow uses 24), which runs the TypeScript scri
 npm install
 npm run dev            # dashboard on http://127.0.0.1:3000 (uses .data/pglite)
 npm run collect        # one collector run against the same database
-npm test               # unit tests (rubric, matching, collector diffing, outreach drafts)
+npm test               # unit tests (rubric, matching, collector diffing, signals, people, outreach drafts)
 npm run typecheck
 ```
 
@@ -266,6 +293,8 @@ Copy `.env.example` to `.env.local` and fill in what you need. For local use, `D
 | `GITHUB_TOKEN` | workflow (built in) | GitHub reads; the Action's own token is used |
 | `AUTO_SCANS` | workflow | Copilot scans per run (default 10) |
 | `OWNER_BUDGET` | workflow | Owners read per run (default 400) |
+| `SITE_BUDGET` | workflow | Project websites read per run for contacts (default 80) |
+| `OWNERS` | by hand | Comma-separated GitHub owners: read only those, to check a change |
 
 **Deploying.** The dashboard is deployed with `vercel deploy --prod` from this folder; the Vercel project uses the Next.js preset (`vercel.json`). The collector needs no deploy step, because GitHub Actions runs the code on `master`.
 
@@ -277,4 +306,6 @@ Everything runs on free tiers: GitHub Actions on a public repo, Vercel Hobby (pe
 
 - **GitHub:** the Action's built-in token allows 1,000 GraphQL points an hour; a 150-owner read uses about 60. Search is limited to 30 requests a minute; discovery makes about a dozen per run.
 - **DefiLlama:** only free endpoints. Funding rounds (a paid endpoint) come from copilot scans instead.
+- **Immunefi, Cantina, websites:** free public pages, read once a day; project websites at most once a month each.
+- **Contributor profiles:** about one GraphQL point per 40 people. Profile emails need a token scope the Action's token doesn't have, so emails come from commits on the project's domain, websites and `security.txt`.
 - **Scans** each take 10–60 seconds of the copilot's time. Ten a day keeps it well within its free hosting.
