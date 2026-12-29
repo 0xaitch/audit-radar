@@ -164,4 +164,8 @@ export const SCHEMA: string[][] = [
     `update contacts set dismissed = true, is_poc = false
      where source <> 'manual' and github ~* '([-_]bot$|^bot[-_]|\\[bot\\]$|^(cursoragent|cursor-agent|copilot|copilot-swe-agent|claude|devin-ai-integration|openhands-agent|google-labs-jules|dependabot|renovate|github-actions|mergify|coderabbitai)$)'`,
   ],
+  [
+    // What each sequence's drafts were built from (scan facts with sources, call-prep questions).
+    `alter table enrollments add column if not exists basis jsonb`,
+  ],
 ];

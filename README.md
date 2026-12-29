@@ -2,7 +2,7 @@
 
 A private lead tracker for security-audit business development at [Hexens](https://hexens.io). Every day it reads public data about crypto projects and finds the ones whose code is changing in ways that usually lead to an audit: new code since the last audit, launch branches, new versions, fresh funding. It ranks them for Hexens and holds a small CRM and outreach planner, so leads can be worked from first sighting to a signed audit.
 
-It is a single-user tool: one password, plus Windows Hello or another passkey. It never sends messages itself. It drafts outreach, and you send each message yourself.
+It is a single-user tool: one password, plus passkeys (Windows Hello, Face ID / Touch ID, an Android fingerprint). It never sends messages itself. It drafts outreach, and you send each message yourself.
 
 ---
 
@@ -184,7 +184,7 @@ A Next.js 16 app (`app/`). Pages are rendered on the server from the database. C
 
 **Outreach** (`app/(app)/outreach/page.tsx`, `outreach.tsx`): the steps due today with their drafts filled in, the next 14 days, running sequences, and the sequence templates editor.
 
-**Settings** (`settings.tsx`): the stage rubric (saving re-scores every lead), your outreach sign-off, the firm profile used for scans, extra clients and incumbents, Windows Hello and passkeys, and recent collector runs.
+**Settings** (`settings.tsx`): the stage rubric (saving re-scores every lead), your outreach sign-off, the firm profile used for scans, extra clients and incumbents, passkeys, and recent collector runs.
 
 The look is dark by default, with a light theme from the sun/moon button. The choice is kept in the `ar_theme` cookie.
 
@@ -197,12 +197,18 @@ A sequence is a template of timed steps, e.g. *Founder · 4 touches*: Email on d
 - **Starting:** you start one from a lead's Pipeline sidebar, for a chosen person.
 - **Choosing platforms:** under **Send via** you can keep the plan, use *Reachable*, which swaps steps to platforms we actually have a handle for, send everything on one platform, or change any single step.
 - **Drafting:** each step becomes a dated task with its draft filled in from the lead's own data:
-  - the trigger (`{{trigger_sentence}}`);
+  - the trigger (`{{trigger_sentence}}`): the newest why-now event from the lead's latest scan when there is one, else the tracker's own signals (a launch branch, commits since audit, a raise, TVL growth, a release);
   - commits since audit and who did the last audit;
   - the stack;
   - similar Hexens clients;
   - the milestone (mainnet or next release);
   - your sign-off.
+- **Scan facts** (`lib/scan-facts.ts`): a scan under 30 days old adds to the drafts. Only checkable facts get in:
+  - `{{trigger_sentence}}` / `{{why_now}}`: the newest event dated within 60 days that has a source and reads like a headline. Unverified or scraped snippets are skipped, and so are incidents and regulation, which need a human touch. A launch branch newer than the event still wins.
+  - `{{service}}`: the scan's best-fit service, e.g. "penetration test".
+  - `{{coverage_sentence}}`: "I couldn't find a public audit for it yet." Scans miss audits, so no built-in template uses it. Add it to your own only if you check first.
+  - The facts a sequence used are saved with it (`enrollments.basis`). Each step shows them under **Built from**, with links to the sources, plus the scan's call-prep questions. The lead's Pipeline sidebar previews them before you start.
+  - Nothing ever says or implies that an issue was found in their code: scans don't audit code.
 - **DM versions:** an email step sent as a DM gets a short DM version. The built-in steps have hand-written ones; your own emails are shortened automatically to the opening point and the ask, around 280 characters. A step moved to email gets a subject line.
 - **Sending:** you copy the draft, send it in Gmail, X, Telegram or LinkedIn yourself, then mark it **sent**, **skipped** or **replied**. A reply stops the rest of the sequence.
 
@@ -213,7 +219,7 @@ A sequence is a template of timed steps, e.g. *Founder · 4 touches*: Email on d
 - **Gate:** `proxy.ts` (Next.js 16's name for middleware) sends any request without a valid session cookie to `/login`. Server actions check the session again (`lib/session.ts`).
 - **Password:** `DASHBOARD_PASSWORD`, compared in constant time, with a short delay after a wrong attempt.
 - **Session:** an `ar_session` cookie holding an expiry time signed with HMAC-SHA256 using `AUTH_SECRET` (`lib/auth.ts`). It is httpOnly, secure and lasts 30 days.
-- **Windows Hello and passkeys** (`lib/passkeys.ts`, `app/passkey-actions.ts`): WebAuthn through SimpleWebAuthn, with user verification required (fingerprint, face or PIN). The one-time challenge is sealed in a signed cookie that lasts 5 minutes and is deleted on use. Only public keys are stored. A passkey works only on the web address where it was created; the password always remains as a backup.
+- **Passkeys** (`lib/passkeys.ts`, `app/passkey-actions.ts`): WebAuthn through SimpleWebAuthn, with user verification required (fingerprint, face or PIN). They work the same on Windows Hello, iPhone and iPad (Face ID / Touch ID, saved in iCloud Keychain), Android (fingerprint, saved in Google Password Manager) and Mac (Touch ID); the buttons name the method of the device in use (`app/_components/device.ts`). To add a phone: sign in there with the password once, then Settings → set up Face ID / fingerprint. A computer can also sign in with a phone's passkey through the browser's "Use a phone or tablet" QR option. If the phone blocks the automatic prompt on the login page, the button stays and nothing is shown as an error. The one-time challenge is sealed in a signed cookie that lasts 5 minutes and is deleted on use. Only public keys are stored. A passkey works only on the web address where it was created; the password always remains as a backup.
 - **Scan key:** a shared secret that lets the copilot recognise Audit Radar. Stored as `SCAN_KEY` in Vercel, in the GitHub Actions secrets and in the copilot's own settings.
 - **Secrets:** none are in the repo. `.env*` and `.data/` are git-ignored and excluded from Vercel uploads. The collector logs counts, never project names, because the Action logs of a public repo are public.
 
@@ -230,7 +236,7 @@ Neon Postgres in production. Locally, with no `DATABASE_URL`, an embedded PGlite
 | `contacts` | People per project from scans, GitHub profiles, the project's website or added by you; one can be the POC; found people you remove are kept as hidden so they don't come back |
 | `reports` | Slimmed copilot scan reports (latest 3 per project) |
 | `sequences` | Outreach templates (steps with day, platform, subject, body) |
-| `enrollments` / `tasks` | A sequence started for a person, and its dated steps with drafts |
+| `enrollments` / `tasks` | A sequence started for a person (with the scan facts its drafts used), and its dated steps with drafts |
 | `activity` | Your notes and actions, shown on the timeline |
 | `settings` | Rubric thresholds, sign-off, firm profile, extra clients or incumbents |
 | `runs` | Collector run log: start, finish, counts, error |
@@ -261,6 +267,7 @@ lib/
   names.ts                      name normalising for matching projects across sources
   copilot.ts, scanning.ts       copilot scan call and saving its results
   outreach.ts                   sequences, draft rendering, DM shortening, tasks
+  scan-facts.ts                 checkable facts from the latest scan for drafts and call prep
   store.ts                      typed reads and writes used by the pages
   crm.ts, channels.ts           CRM stages and platform labels (safe for the browser)
   db.ts, schema.ts              database connection and migrations
@@ -287,7 +294,7 @@ Needs Node 22.18 or newer (the workflow uses 24), which runs the TypeScript scri
 npm install
 npm run dev            # dashboard on http://127.0.0.1:3000 (uses .data/pglite)
 npm run collect        # one collector run against the same database
-npm test               # unit tests (rubric, matching, collector diffing, signals, people, outreach drafts)
+npm test               # unit tests (rubric, matching, collector diffing, signals, people, outreach drafts, scan facts)
 npm run typecheck
 ```
 

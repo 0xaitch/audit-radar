@@ -1,6 +1,6 @@
 import { db } from "@/lib/db.ts";
 import { listProjects, pocs, type SequenceRow } from "@/lib/store.ts";
-import { ensureDefaultSequences } from "@/lib/outreach.ts";
+import { ensureDefaultSequences, usesCoverage } from "@/lib/outreach.ts";
 import { LeadsInbox, type LeadRow } from "../_components/inbox.tsx";
 
 export const dynamic = "force-dynamic";
@@ -55,7 +55,7 @@ export default async function LeadsPage() {
   }
   return (
     <main className="page-fill">
-      <LeadsInbox rows={rows} sequences={sequences.map((s) => ({ id: s.id, name: s.name, steps: s.steps.length, plan: s.steps.map((x) => ({ day: x.day, channel: x.channel })) }))} />
+      <LeadsInbox rows={rows} sequences={sequences.map((s) => ({ id: s.id, name: s.name, steps: s.steps.length, plan: s.steps.map((x) => ({ day: x.day, channel: x.channel })), coverage: usesCoverage(s.steps) }))} />
     </main>
   );
 }

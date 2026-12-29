@@ -1,17 +1,21 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/browser";
 import { passkeyLoginFinish, passkeyLoginStart } from "../passkey-actions.ts";
 import { Fingerprint } from "../_components/icons.tsx";
+import { deviceKind } from "../_components/device.ts";
 
-/** "Sign in with Windows Hello": one touch instead of the password, once a passkey is set up. */
+/** "Sign in with Windows Hello / Face ID / your fingerprint": one touch instead of the password, once a passkey is set up. */
 export function PasskeyButton({ next, auto }: { next: string; auto: boolean }) {
   const [supported, setSupported] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [method, setMethod] = useState("a passkey");
+  const tried = useRef(false); // one automatic prompt per page, even when React runs effects twice
 
-  const go = async () => {
+  /** `quiet`: the automatic try on page load. Phones may block a prompt nobody tapped for; then just show the button. */
+  const go = async (quiet = false) => {
     setBusy(true);
     setError(null);
     try {
@@ -23,6 +27,7 @@ export function PasskeyButton({ next, auto }: { next: string; auto: boolean }) {
       else setError(r.error ?? "Sign-in failed");
     } catch (e) {
       const name = (e as Error).name;
+      if (quiet) return;
       setError(name === "NotAllowedError" || name === "AbortError" ? "Cancelled. Try again or use the password." : (e as Error).message);
     } finally {
       setBusy(false);
@@ -32,15 +37,16 @@ export function PasskeyButton({ next, auto }: { next: string; auto: boolean }) {
   useEffect(() => {
     const ok = browserSupportsWebAuthn();
     setSupported(ok);
-    if (ok && auto) void go(); // straight to Windows Hello when a passkey exists
+    setMethod(deviceKind().method);
+    if (ok && auto && !tried.current) { tried.current = true; void go(true); } // straight to the device's prompt when a passkey exists
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   if (!supported) return null;
   return (
     <>
-      <button type="button" className="btn primary" style={{ width: "100%", height: 40 }} onClick={go} disabled={busy}>
-        {busy ? <span className="spinner" /> : <Fingerprint />} Sign in with Windows Hello
+      <button type="button" className="btn primary" style={{ width: "100%", height: 40 }} onClick={() => go()} disabled={busy}>
+        {busy ? <span className="spinner" /> : <Fingerprint />} Sign in with {method}
       </button>
       {error ? <div className="err" role="alert">{error}</div> : null}
       <div className="or"><span>or use the password</span></div>

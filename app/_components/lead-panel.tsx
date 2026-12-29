@@ -6,6 +6,8 @@ import type { SlimReport } from "@/lib/copilot.ts";
 import { CRM_LABELS, CRM_STAGES, type CrmStage } from "@/lib/crm.ts";
 import { BANDS } from "@/lib/rubric.ts";
 import { codeSignals, networkInfo } from "@/lib/signals.ts";
+import { basisOf, scanFacts } from "@/lib/scan-facts.ts";
+import { BasisNote } from "./outreach.tsx";
 import { CHANNEL_LABELS } from "@/lib/channels.ts";
 import type { Channel } from "@/lib/store.ts";
 import {
@@ -429,6 +431,8 @@ function Pipeline({ d, sequences, act }: { d: ProjectDetail; sequences: Sequence
   const [startOn, setStartOn] = useState(today());
   const [, start] = useTransition();
   const active = d.enrollments.filter((e) => e.status === "active");
+  const withCoverage = !!sequences.find((s) => s.id === seq)?.coverage;
+  const preview = useMemo(() => basisOf(p, scanFacts(d.reports[0]?.data), withCoverage), [p, d.reports, withCoverage]);
   const pastE = d.enrollments.filter((e) => e.status !== "active");
   useEffect(() => { if (poc?.id) setContact(poc.id); }, [poc?.id]);
 
@@ -478,6 +482,7 @@ function Pipeline({ d, sequences, act }: { d: ProjectDetail; sequences: Sequence
             <select className="select" value={seq} onChange={(e) => setSeq(Number(e.target.value))} aria-label="Sequence">
               {sequences.map((s) => <option key={s.id} value={s.id}>{s.name} · {s.steps} steps</option>)}
             </select>
+            {preview ? <BasisNote basis={preview} preview /> : null}
             <ChannelPlan plan={plan} channels={channels} onChange={setChannels} person={d.contacts.find((c) => c.id === contact) ?? null} startOn={startOn} />
             <div className="row-2">
               <input className="input" type="date" value={startOn} onChange={(e) => setStartOn(e.target.value)} aria-label="Start on" />

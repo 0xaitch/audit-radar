@@ -15,7 +15,7 @@ export default async function LoginPage({ searchParams }: { searchParams: Promis
       <div className="login">
         <Logo size={34} />
         <h1>Audit Radar</h1>
-        <p>Private lead tracker. {passkeys ? "Sign in with Windows Hello or your password." : "Enter your password to continue."}</p>
+        <p>Private lead tracker. {passkeys ? "Sign in with your device or your password." : "Enter your password to continue."}</p>
         {passkeys ? <PasskeyButton next={next ?? "/"} auto={password === undefined} /> : null}
         <LoginForm next={next ?? "/"} secondary={passkeys} />
       </div>

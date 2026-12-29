@@ -18,7 +18,7 @@ export interface LeadRow {
   commits30: number; devs30: number; contest: boolean; funded: boolean;
   crm: CrmStage; nextStep: string | null; nextDue: string | null; poc: string | null; starred: boolean; scanned: boolean;
 }
-export interface SequenceOption { id: number; name: string; steps: number; plan: { day: number; channel: Channel }[] }
+export interface SequenceOption { id: number; name: string; steps: number; plan: { day: number; channel: Channel }[]; coverage?: boolean }
 
 type Queue = "leads" | "changed" | "reaudit" | "pipeline" | "starred" | "clients" | "watchlist";
 type SortKey = "score" | "updated" | "since" | "tvl" | "activity" | "name";

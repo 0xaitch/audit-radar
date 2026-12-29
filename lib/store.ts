@@ -1,3 +1,4 @@
+import type { DraftBasis } from "./scan-facts.ts";
 import { db } from "./db.ts";
 import { DEFAULT_RUBRIC, type Band, type Factor, type RubricSettings } from "./rubric.ts";
 import { HEXENS_PROFILE } from "./hexens.ts";
@@ -87,7 +88,7 @@ export interface ActivityRow { id: number; project_id: number; kind: string; tex
 export interface SequenceStep { day: number; channel: Channel; subject?: string; body: string }
 export type Channel = "x" | "email" | "telegram" | "linkedin" | "call";
 export interface SequenceRow { id: number; name: string; steps: SequenceStep[]; created_at: string }
-export interface EnrollmentRow { id: number; project_id: number; contact_id: number | null; sequence_id: number | null; sequence_name: string; status: string; started_on: string; created_at: string }
+export interface EnrollmentRow { id: number; project_id: number; contact_id: number | null; sequence_id: number | null; sequence_name: string; status: string; started_on: string; created_at: string; basis: DraftBasis | null }
 export interface TaskRow { id: number; enrollment_id: number; step: number; steps_total: number; channel: Channel; due: string; subject: string | null; body: string; status: string; done_at: string | null }
 
 /* ---------------------------------------------------------------- settings */

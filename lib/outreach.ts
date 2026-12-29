@@ -1,6 +1,8 @@
 import { db } from "./db.ts";
 import { compact, monthYear } from "./rubric.ts";
 import { CHANNEL_LABELS } from "./channels.ts";
+import { basisOf, scanFacts, scanOpener, type DraftBasis, type ScanFacts } from "./scan-facts.ts";
+import type { SlimReport } from "./copilot.ts";
 import { getSettings, logActivity, type Channel, type ContactRow, type ProjectRow, type SequenceRow, type SequenceStep, type TaskRow } from "./store.ts";
 
 /**
@@ -61,12 +63,12 @@ export interface TemplateVars { [k: string]: string }
 const CONTRACT_STACK = new Set(["Solidity", "Vyper", "Rust", "Move", "Cairo", "Circom", "Noir", "Go", "Sway", "FunC", "Tact", "Clarity", "Huff"]);
 const GLUE = new Set(["Python", "JavaScript", "TypeScript", "Shell", "HTML", "CSS", "Makefile"]);
 
-export function varsFor(p: ProjectRow, c: ContactRow | null, sender: { name: string; firm: string }): TemplateVars {
+export function varsFor(p: ProjectRow, c: ContactRow | null, sender: { name: string; firm: string }, scan: ScanFacts | null = null): TemplateVars {
   const first = (c?.name ?? "").split(/\s+/)[0] || "there";
   const contract = p.languages.filter((l) => CONTRACT_STACK.has(l));
   const stack = (contract.length ? contract : p.languages.filter((l) => !GLUE.has(l))).slice(0, 2).join("/") || "smart contract";
   const since = p.commits_since_audit ?? 0;
-  const trigger = triggerSentence(p);
+  const trigger = openerFrom(p, scan).sentence;
   return {
     first_name: first,
     project: p.name,
@@ -79,7 +81,15 @@ export function varsFor(p: ProjectRow, c: ContactRow | null, sender: { name: str
     similar: similarClients(p),
     trigger_sentence: trigger,
     tvl: p.tvl ? `$${compact(p.tvl)}` : "",
+    why_now: scan?.whyNow?.sentence ?? "",
+    service: scan?.service ?? "security review",
+    coverage_sentence: (!p.audit && scan?.coverage?.sentence) || "",
   };
+}
+
+/** The opening line: the scan's why-now event (unless a newer launch branch beats it), else the tracker's own signals. */
+function openerFrom(p: ProjectRow, scan: ScanFacts | null): { sentence: string } {
+  return { sentence: scanOpener(p, scan)?.sentence ?? triggerSentence(p) };
 }
 
 function triggerSentence(p: ProjectRow): string {
@@ -149,8 +159,12 @@ export function draftFor(step: SequenceStep, channel: Channel, vars: TemplateVar
   return render(step.body, vars);
 }
 
+/** Whether any step mentions audit coverage, so the basis lists that fact only when a draft says it. */
+export const usesCoverage = (steps: { body: string; subject?: string }[]) => steps.some((x) => /\{\{\s*coverage_sentence\s*\}\}/.test(`${x.subject ?? ""} ${x.body}`));
+
 export function render(text: string, vars: TemplateVars): string {
-  return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => vars[k] ?? "").replace(/[ \t]+([.,!?])/g, "$1");
+  return text.replace(/\{\{\s*(\w+)\s*\}\}/g, (_, k: string) => vars[k] ?? "")
+    .replace(/[ \t]+([.,!?])/g, "$1").replace(/[ \t]{2,}/g, " ").replace(/[ \t]+$/gm, "");
 }
 
 /** Start a sequence. `channels` overrides the platform of each step (same order as the steps). */
@@ -161,11 +175,14 @@ export async function enroll(projectId: number, contactId: number | null, sequen
   if (!p || !s) throw new Error("Lead or sequence not found");
   const [c] = contactId ? await conn.query<ContactRow>(`select * from contacts where id = $1 and project_id = $2`, [contactId, projectId]) : [];
   const { sender } = await getSettings();
-  const vars = varsFor(p, c ?? null, sender);
+  const [latest] = await conn.query<{ data: SlimReport }>(`select data from reports where project_id = $1 order by created_at desc limit 1`, [projectId]);
+  const scan = scanFacts(latest?.data);
+  const vars = varsFor(p, c ?? null, sender, scan);
+  const basis = basisOf(p, scan, usesCoverage(s.steps));
   const start = startOn ? new Date(`${startOn}T00:00:00Z`) : todayUtc();
   const [e] = await conn.query<{ id: number }>(
-    `insert into enrollments (project_id, contact_id, sequence_id, sequence_name, started_on) values ($1, $2, $3, $4, $5::date) returning id`,
-    [projectId, c?.id ?? null, s.id, s.name, iso(start)]);
+    `insert into enrollments (project_id, contact_id, sequence_id, sequence_name, started_on, basis) values ($1, $2, $3, $4, $5::date, $6::jsonb) returning id`,
+    [projectId, c?.id ?? null, s.id, s.name, iso(start), JSON.stringify(basis)]);
   for (const [i, step] of s.steps.entries()) {
     const due = new Date(start.getTime() + step.day * 86_400_000);
     const channel = channels?.[i] ?? step.channel;
@@ -180,15 +197,18 @@ export async function enroll(projectId: number, contactId: number | null, sequen
   return e.id;
 }
 
+export type { DraftBasis };
+
 export interface DueTask extends TaskRow {
   project_id: number; project_name: string; sequence_name: string; enrollment_status: string;
   contact_name: string | null; contact_role: string | null; x: string | null; email: string | null; telegram: string | null; github: string | null;
+  basis: DraftBasis | null;
 }
 
 export async function tasksDue(horizonDays = 0): Promise<DueTask[]> {
   const conn = await db();
   return conn.query<DueTask>(
-    `select t.*, e.project_id, p.name as project_name, e.sequence_name, e.status as enrollment_status,
+    `select t.*, e.project_id, p.name as project_name, e.sequence_name, e.status as enrollment_status, e.basis,
             c.name as contact_name, c.role as contact_role, c.x, c.email, c.telegram, c.github
      from tasks t join enrollments e on e.id = t.enrollment_id join projects p on p.id = e.project_id
      left join contacts c on c.id = e.contact_id

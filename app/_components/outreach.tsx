@@ -2,6 +2,7 @@
 
 import { useState, useTransition } from "react";
 import type { DueTask } from "@/lib/outreach.ts";
+import type { DraftBasis } from "@/lib/scan-facts.ts";
 import type { Channel, SequenceRow, SequenceStep } from "@/lib/store.ts";
 import { CHANNEL_LABELS, sendLink } from "@/lib/channels.ts";
 import { deleteSequence, finishTask, replied, saveSequence, stopSequence } from "../actions.ts";
@@ -117,6 +118,7 @@ function TaskCard({ t }: { t: DueTask }) {
       <div className="task-body">
         {t.subject ? <div><span className="faint">Subject </span><b style={{ fontWeight: 550 }}>{t.subject}</b></div> : null}
         <textarea className="input draft" rows={Math.min(10, Math.max(3, body.split("\n").length + 1))} value={body} onChange={(e) => setBody(e.target.value)} aria-label="Draft" />
+        {t.basis ? <BasisNote basis={t.basis} /> : null}
         {!link && t.channel !== "call" ? <div className="help">No {CHANNEL_LABELS[t.channel]} handle for this person yet. Add one in the lead's People tab.</div> : null}
       </div>
       <div className="task-actions">
@@ -127,6 +129,33 @@ function TaskCard({ t }: { t: DueTask }) {
         <button className="btn sm" disabled={pending} onClick={() => start(async () => { await replied(t.enrollment_id); toast("Marked as replied · moved to In talks"); })}><Reply size={13} /> They replied</button>
         <button className="btn primary sm" disabled={pending} onClick={() => finish("done")}>{pending ? <span className="spinner" /> : <Check size={13} />} Mark sent</button>
       </div>
+    </div>
+  );
+}
+
+/** Where the draft's facts came from, with sources to check, and questions for the call. */
+export function BasisNote({ basis, preview }: { basis: DraftBasis; preview?: boolean }) {
+  if (!basis.facts.length && !basis.questions.length) return null;
+  return (
+    <div className="basis">
+      {basis.facts.length ? (
+        <div className="basis-facts">
+          <span className="faint">{preview ? "Drafts will use" : "Built from"}</span>
+          {basis.facts.map((f, i) => (
+            <span key={i} className="basis-fact" title={f.label}>
+              {f.text}{f.date ? <span className="faint"> · {shortDate(f.date)}</span> : null}
+              {f.url ? <a href={f.url} target="_blank" rel="noreferrer" aria-label="Open source"> <External /></a> : null}
+            </span>
+          ))}
+          <span className="faint">from the {basis.facts[0].label}</span>
+        </div>
+      ) : null}
+      {basis.questions.length && !preview ? (
+        <details className="basis-prep">
+          <summary>Call prep{basis.service ? ` for a ${basis.service}` : ""} · {basis.questions.length} questions</summary>
+          <ul>{basis.questions.map((q, i) => <li key={i}>{q}</li>)}</ul>
+        </details>
+      ) : null}
     </div>
   );
 }
@@ -152,7 +181,8 @@ function Sequences({ sequences }: { sequences: SequenceRow[] }) {
             <button className="btn ghost sm" onClick={() => setEditing(s)}>Edit</button>
           </div>
         ))}
-        <p className="help" style={{ margin: 0 }}>Fields: {"{{first_name}} {{project}} {{trigger_sentence}} {{since_audit}} {{audit_by}} {{stack}} {{similar}} {{milestone}} {{tvl}} {{firm}} {{sender}}"}</p>
+        <p className="help" style={{ margin: 0 }}>Fields: {"{{first_name}} {{project}} {{trigger_sentence}} {{coverage_sentence}} {{why_now}} {{service}} {{since_audit}} {{audit_by}} {{stack}} {{similar}} {{milestone}} {{tvl}} {{firm}} {{sender}}"}</p>
+        <p className="help" style={{ margin: 0 }}>From the latest scan, if under 30 days old: {"{{trigger_sentence}}"} opens with its newest sourced event and {"{{service}}"} names the best-fit service. {"{{coverage_sentence}}"} says no public audit was found; scans miss audits, so check before sending one that uses it.</p>
       </div>
     </div>
   );

@@ -14,8 +14,8 @@ export function Nav({ due }: { due: number }) {
   return (
     <nav className="nav" aria-label="Main">
       {items.map((i) => (
-        <Link key={i.href} href={i.href} aria-current={(i.href === "/" ? path === "/" : path.startsWith(i.href)) ? "page" : undefined}>
-          {i.icon} {i.label}
+        <Link key={i.href} href={i.href} title={i.label} aria-current={(i.href === "/" ? path === "/" : path.startsWith(i.href)) ? "page" : undefined}>
+          {i.icon} <span className="nav-label">{i.label}</span>
           {i.count ? <span className="count" aria-label={`${i.count} due`}>{i.count}</span> : null}
         </Link>
       ))}
