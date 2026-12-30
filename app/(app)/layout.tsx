@@ -2,7 +2,7 @@ import { requireUser } from "@/lib/session.ts";
 import { lastRun } from "@/lib/store.ts";
 import { tasksDue } from "@/lib/outreach.ts";
 import { digestHealth, digestState } from "@/lib/digest.ts";
-import Link from "next/link";
+import { TELEGRAM_BOT, TELEGRAM_BOT_URL } from "@/lib/channels.ts";
 import { logout } from "../actions.ts";
 import { Nav } from "../_components/nav.tsx";
 import { Logo, Logout, Telegram } from "../_components/icons.tsx";
@@ -17,7 +17,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   await requireUser();
   const [run, due, jar, digest] = await Promise.all([lastRun(), tasksDue(0), cookies(), digestState()]);
   const tg = digestHealth(digest);
-  const tgLabel = !digest ? "Telegram digest: not sent yet" : tg === "good" ? `Telegram digest: sent ${ago(digest.lastAt)}` : `Telegram digest: last sent ${ago(digest.lastAt)}. Check the Collect workflow`;
+  const tgStatus = !digest ? "not sent yet" : tg === "good" ? `sent ${ago(digest.lastAt)}` : `last sent ${ago(digest.lastAt)}, check the Collect workflow`;
+  const tgLabel = `Open @${TELEGRAM_BOT} in Telegram · digest ${tgStatus}`;
   const theme = jar.get("ar_theme")?.value === "light" ? "light" : "dark";
   const status = !run ? "idle" : run.error ? "bad" : run.finished_at ? "good" : "idle";
   const label = !run
@@ -36,9 +37,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         <div className="run-status" title={run?.error ?? undefined}>
           <span className={`dot ${status}`} /> {label}
         </div>
-        <Link href="/settings#telegram" className="btn ghost sm icon tg-status" title={tgLabel} aria-label={tgLabel}>
+        <a href={TELEGRAM_BOT_URL} target="_blank" rel="noreferrer" className="btn ghost sm icon tg-status" title={tgLabel} aria-label={tgLabel}>
           <Telegram /><span className={`dot ${tg}`} />
-        </Link>
+        </a>
         <ThemeToggle initial={theme} />
         <form action={logout}>
           <button className="btn ghost sm icon" title="Sign out" aria-label="Sign out"><Logout /></button>

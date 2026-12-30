@@ -186,7 +186,7 @@ A Next.js 16 app (`app/`). Pages are rendered on the server from the database. C
 
 **Outreach** (`app/(app)/outreach/page.tsx`, `outreach.tsx`): the steps due today with their drafts filled in, the next 14 days, running sequences, and the sequence templates editor. In the editor, the **Insert field** buttons put a placeholder such as `{{project}}` at the cursor; hovering one says what it fills in.
 
-**Settings** (`settings.tsx`): the stage rubric (saving re-scores every lead), your outreach sign-off, the firm profile used for scans, extra clients and incumbents, passkeys, the Telegram digest and recent collector runs. The digest card says when the bot last sent and what (`digestState` in `lib/digest.ts`), what each digest holds, and how to send one by hand. The Telegram icon in the top bar opens it; its dot is green when a digest went out in the last 26 hours.
+**Settings** (`settings.tsx`): the stage rubric (saving re-scores every lead), your outreach sign-off, the firm profile used for scans, extra clients and incumbents, passkeys, the Telegram digest and recent collector runs. The digest card says when the bot last sent and what (`digestState` in `lib/digest.ts`), what each digest holds, and how to send one by hand. The bot is [@auditradarbot](https://t.me/auditradarbot) (`TELEGRAM_BOT` in `lib/channels.ts`); the Telegram icon in the top bar opens it, and its dot is green when a digest went out in the last 26 hours.
 
 The look is dark by default, with a light theme from the sun/moon button. The choice is kept in the `ar_theme` cookie.
 

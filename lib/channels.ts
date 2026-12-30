@@ -11,3 +11,6 @@ export function sendLink(channel: Channel, c: { x?: string | null; email?: strin
   return null;
 }
 
+/** The bot that sends the daily digest. */
+export const TELEGRAM_BOT = "auditradarbot";
+export const TELEGRAM_BOT_URL = `https://t.me/${TELEGRAM_BOT}`;

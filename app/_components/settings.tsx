@@ -9,6 +9,7 @@ import { toast } from "./toast.tsx";
 import { Passkeys } from "./passkeys.tsx";
 import type { Passkey } from "@/lib/passkeys.ts";
 import type { DigestState } from "@/lib/digest.ts";
+import { TELEGRAM_BOT, TELEGRAM_BOT_URL } from "@/lib/channels.ts";
 import { External, Telegram } from "./icons.tsx";
 
 type Run = { id: number; started_at: string; finished_at: string | null; stats: Record<string, number>; error: string | null };
@@ -170,14 +171,17 @@ function TelegramDigest({ state, status }: { state: DigestState | null; status: 
           <span className={`dot ${status}`} />
           {!state ? "Not sent yet." : status === "good" ? `Sent ${ago(state.lastAt)}${counts}.` : `Last sent ${ago(state.lastAt)}${counts}. Today's hasn't gone out: check the Collect workflow.`}
         </div>
-        <p className="help">Each morning after the 05:17 UTC collector run, your bot sends one message with:</p>
+        <p className="help">Each morning after the 05:17 UTC collector run, @{TELEGRAM_BOT} sends you one message with:</p>
         <ul className="list">
           <li>leads with an important change since the last digest, a competitor's audit of a lead you're working first;</li>
           <li>outreach steps due today;</li>
           <li>next steps that have come due.</li>
         </ul>
         <p className="help">Lead names open the lead here. To send one now, run the Collect workflow by hand and tick "Send the Telegram digest". The bot's token and chat are GitHub secrets (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID).</p>
-        <div><a className="btn sm" href="https://github.com/0xaitch/audit-radar/actions/workflows/collect.yml" target="_blank" rel="noreferrer">Open the workflow <External size={12} /></a></div>
+        <div className="tg-actions">
+          <a className="btn sm" href={TELEGRAM_BOT_URL} target="_blank" rel="noreferrer"><Telegram size={13} /> Open @{TELEGRAM_BOT}</a>
+          <a className="btn ghost sm" href="https://github.com/0xaitch/audit-radar/actions/workflows/collect.yml" target="_blank" rel="noreferrer">Open the workflow <External size={12} /></a>
+        </div>
       </div>
     </div>
   );

@@ -131,6 +131,7 @@ kbd {
 .tg-card .list, .tg-card .help { margin: 0; }
 .tg-line { display: flex; align-items: flex-start; gap: 8px; }
 .tg-line .dot { margin-top: 6px; }
+.tg-actions { display: flex; flex-wrap: wrap; gap: 6px; }
 #telegram { scroll-margin-top: 72px; }
 h3.with-icon { display: inline-flex; align-items: center; gap: 7px; }
 
