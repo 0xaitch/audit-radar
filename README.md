@@ -182,8 +182,9 @@ A Next.js 16 app (`app/`). Pages are rendered on the server from the database. C
   - people, with a POC flag;
   - scan reports.
 - **The Pipeline sidebar** holds the CRM stage, the next step with its due date, outreach and free-form notes.
+- **Column widths:** drag the divider between the list and the lead, or between the lead and the Pipeline sidebar (`ColumnResizer` in `bits.tsx`). The lead always keeps at least 440px. Widths are saved in the browser (`localStorage`); the arrow keys nudge a focused divider and a double-click resets it. The dividers hide once the layout stacks on narrow screens.
 
-**Outreach** (`app/(app)/outreach/page.tsx`, `outreach.tsx`): the steps due today with their drafts filled in, the next 14 days, running sequences, and the sequence templates editor.
+**Outreach** (`app/(app)/outreach/page.tsx`, `outreach.tsx`): the steps due today with their drafts filled in, the next 14 days, running sequences, and the sequence templates editor. In the editor, the **Insert field** buttons put a placeholder such as `{{project}}` at the cursor; hovering one says what it fills in.
 
 **Settings** (`settings.tsx`): the stage rubric (saving re-scores every lead), your outreach sign-off, the firm profile used for scans, extra clients and incumbents, passkeys, and recent collector runs.
 
@@ -221,6 +222,8 @@ A sequence is a template of timed steps, e.g. *Founder · 4 touches*: Email on d
 - **Password:** `DASHBOARD_PASSWORD`, compared in constant time, with a short delay after a wrong attempt.
 - **Session:** an `ar_session` cookie holding an expiry time signed with HMAC-SHA256 using `AUTH_SECRET` (`lib/auth.ts`). It is httpOnly, secure and lasts 30 days.
 - **Passkeys** (`lib/passkeys.ts`, `app/passkey-actions.ts`): WebAuthn through SimpleWebAuthn, with user verification required (fingerprint, face or PIN). They work the same on Windows Hello, iPhone and iPad (Face ID / Touch ID, saved in iCloud Keychain), Android (fingerprint, saved in Google Password Manager) and Mac (Touch ID); the buttons name the method of the device in use (`app/_components/device.ts`). To add a phone: sign in there with the password once, then Settings → set up Face ID / fingerprint. A computer can also sign in with a phone's passkey through the browser's "Use a phone or tablet" QR option. If the phone blocks the automatic prompt on the login page, the button stays and nothing is shown as an error. The one-time challenge is sealed in a signed cookie that lasts 5 minutes and is deleted on use. Only public keys are stored. A passkey works only on the web address where it was created; the password always remains as a backup.
+- **Redirects:** after sign-in you return to the page you asked for, but only if it's a path on this site (`safeNext` in `lib/auth.ts`), so a crafted login link can't send you to another website.
+- **Headers** (`next.config.ts`): the site can't be shown inside another site's frame, forms only post to itself, no referrer is sent with outgoing links, and search engines are told not to index it.
 - **Scan key:** a shared secret that lets the copilot recognise Audit Radar. Stored as `SCAN_KEY` in Vercel, in the GitHub Actions secrets and in the copilot's own settings.
 - **Secrets:** none are in the repo. `.env*` and `.data/` are git-ignored and excluded from Vercel uploads. The collector logs counts, never project names, because the Action logs of a public repo are public.
 
