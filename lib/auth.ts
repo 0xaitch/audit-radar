@@ -33,6 +33,21 @@ export async function valid(token: string | undefined): Promise<boolean> {
   }
 }
 
+/**
+ * Where to go after signing in: a path on this site only. Rejects other sites, including the
+ * tricks browsers read as one ("//evil.com", "/\\evil.com", control characters).
+ */
+export function safeNext(next: string | null | undefined): string {
+  const n = String(next ?? "");
+  if (!/^\/(?![\/\\])/.test(n) || /[\\\u0000-\u001f\u007f]/.test(n)) return "/";
+  try {
+    const u = new URL(n, "https://x.invalid");
+    return u.origin === "https://x.invalid" ? u.pathname + u.search + u.hash : "/";
+  } catch {
+    return "/";
+  }
+}
+
 /** Compares the typed password without leaking where it differs. */
 export async function passwordMatches(typed: string): Promise<boolean> {
   const want = process.env.DASHBOARD_PASSWORD;

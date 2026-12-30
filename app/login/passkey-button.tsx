@@ -5,6 +5,7 @@ import { browserSupportsWebAuthn, startAuthentication } from "@simplewebauthn/br
 import { passkeyLoginFinish, passkeyLoginStart } from "../passkey-actions.ts";
 import { Fingerprint } from "../_components/icons.tsx";
 import { deviceKind } from "../_components/device.ts";
+import { safeNext } from "@/lib/auth.ts";
 
 /** "Sign in with Windows Hello / Face ID / your fingerprint": one touch instead of the password, once a passkey is set up. */
 export function PasskeyButton({ next, auto }: { next: string; auto: boolean }) {
@@ -23,7 +24,7 @@ export function PasskeyButton({ next, auto }: { next: string; auto: boolean }) {
       if ("error" in start) { setError(start.error ?? null); return; }
       const response = await startAuthentication({ optionsJSON: start.options });
       const r = await passkeyLoginFinish(response);
-      if (r.ok) window.location.assign(next.startsWith("/") && !next.startsWith("//") ? next : "/");
+      if (r.ok) window.location.assign(safeNext(next));
       else setError(r.error ?? "Sign-in failed");
     } catch (e) {
       const name = (e as Error).name;

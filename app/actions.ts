@@ -3,7 +3,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { refresh } from "next/cache";
-import { COOKIE, issue, passwordMatches } from "@/lib/auth.ts";
+import { COOKIE, issue, passwordMatches, safeNext } from "@/lib/auth.ts";
 import { assertUser } from "@/lib/session.ts";
 import { db } from "@/lib/db.ts";
 import {
@@ -26,8 +26,7 @@ export async function login(_: unknown, form: FormData): Promise<{ error?: strin
   }
   const { value, maxAge } = await issue();
   (await cookies()).set(COOKIE, value, { httpOnly: true, secure: process.env.NODE_ENV === "production", sameSite: "lax", path: "/", maxAge });
-  const next = String(form.get("next") ?? "/");
-  redirect(next.startsWith("/") && !next.startsWith("//") ? next : "/");
+  redirect(safeNext(String(form.get("next") ?? "/")));
 }
 
 export async function logout() {
