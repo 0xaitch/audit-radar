@@ -125,6 +125,14 @@ kbd {
 .dot.good { background: var(--good); box-shadow: 0 0 0 3px var(--good-soft); }
 .dot.bad { background: var(--critical); box-shadow: 0 0 0 3px var(--critical-soft); }
 .dot.idle { background: var(--s-gray); }
+.tg-status { position: relative; }
+.tg-status .dot { position: absolute; right: 3px; bottom: 3px; width: 6px; height: 6px; box-shadow: 0 0 0 2px var(--bg); }
+.tg-card { display: flex; flex-direction: column; gap: 10px; }
+.tg-card .list, .tg-card .help { margin: 0; }
+.tg-line { display: flex; align-items: flex-start; gap: 8px; }
+.tg-line .dot { margin-top: 6px; }
+#telegram { scroll-margin-top: 72px; }
+h3.with-icon { display: inline-flex; align-items: center; gap: 7px; }
 
 .page { max-width: 1440px; margin: 0 auto; padding: 24px 24px 80px; }
 .page-fill { height: calc(100vh - 48px); }

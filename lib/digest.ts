@@ -68,9 +68,27 @@ export async function gatherDigest(now = new Date()): Promise<DigestData> {
   };
 }
 
-export async function markDigestSent(at = new Date()) {
+/** What the last digest sent, kept in settings under 'digest'. `lastAt` also starts the next digest's window. */
+export interface DigestState { lastAt: string; leads?: number; tasks?: number; steps?: number }
+export interface DigestCounts { leads: number; tasks: number; steps: number }
+
+export async function markDigestSent(at = new Date(), counts?: DigestCounts) {
   const conn = await db();
-  await conn.query(`insert into settings (key, value) values ('digest', $1::jsonb) on conflict (key) do update set value = excluded.value`, [JSON.stringify({ lastAt: at.toISOString() })]);
+  const value: DigestState = { lastAt: at.toISOString(), ...counts };
+  await conn.query(`insert into settings (key, value) values ('digest', $1::jsonb) on conflict (key) do update set value = excluded.value`, [JSON.stringify(value)]);
+}
+
+export async function digestState(): Promise<DigestState | null> {
+  const conn = await db();
+  const [row] = await conn.query<{ value: DigestState }>(`select value from settings where key = 'digest'`);
+  return row?.value?.lastAt ? row.value : null;
+}
+
+/** Late once a day's digest is missed: it goes out daily after the collector, so 26 hours allows for a slow run. */
+export const DIGEST_LATE_HOURS = 26;
+export function digestHealth(state: DigestState | null, now = new Date()): "good" | "bad" | "idle" {
+  if (!state) return "idle";
+  return now.getTime() - new Date(state.lastAt).getTime() <= DIGEST_LATE_HOURS * 3_600_000 ? "good" : "bad";
 }
 
 /* ---------------------------------------------------------------- formatting (pure) */

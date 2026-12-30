@@ -8,10 +8,12 @@ import { ago, money } from "./format.ts";
 import { toast } from "./toast.tsx";
 import { Passkeys } from "./passkeys.tsx";
 import type { Passkey } from "@/lib/passkeys.ts";
+import type { DigestState } from "@/lib/digest.ts";
+import { External, Telegram } from "./icons.tsx";
 
 type Run = { id: number; started_at: string; finished_at: string | null; stats: Record<string, number>; error: string | null };
 
-export function SettingsForms({ settings, builtInClients, builtInIncumbents, runs, passkeys }: { settings: AppSettings; builtInClients: number; builtInIncumbents: string[]; runs: Run[]; passkeys: Passkey[] }) {
+export function SettingsForms({ settings, builtInClients, builtInIncumbents, runs, passkeys, digest, digestStatus }: { settings: AppSettings; builtInClients: number; builtInIncumbents: string[]; runs: Run[]; passkeys: Passkey[]; digest: DigestState | null; digestStatus: "good" | "bad" | "idle" }) {
   return (
     <>
       <div className="page-head">
@@ -29,6 +31,7 @@ export function SettingsForms({ settings, builtInClients, builtInIncumbents, run
           <Passkeys initial={passkeys} />
           <Firm initial={settings.firm} />
           <Lists clients={settings.extraClients} incumbents={settings.extraIncumbents} builtInClients={builtInClients} builtInIncumbents={builtInIncumbents} />
+          <TelegramDigest state={digest} status={digestStatus} />
           <Runs runs={runs} />
         </div>
       </div>
@@ -150,6 +153,33 @@ function Lists({ clients, incumbents, builtInClients, builtInIncumbents }: { cli
         <button className="btn primary" disabled={pending}>Save and re-score</button>
       </div>
     </form>
+  );
+}
+
+const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
+
+function TelegramDigest({ state, status }: { state: DigestState | null; status: "good" | "bad" | "idle" }) {
+  const counts = state && state.leads !== undefined
+    ? `: ${plural(state.leads, "changed lead")}, ${plural(state.tasks ?? 0, "outreach step")}, ${plural(state.steps ?? 0, "next step")}`
+    : "";
+  return (
+    <div className="card" id="telegram">
+      <div className="card-head"><h3 className="with-icon"><Telegram /> Telegram digest</h3><span className="help">Daily after the collector</span></div>
+      <div className="card-body tg-card">
+        <div className="tg-line">
+          <span className={`dot ${status}`} />
+          {!state ? "Not sent yet." : status === "good" ? `Sent ${ago(state.lastAt)}${counts}.` : `Last sent ${ago(state.lastAt)}${counts}. Today's hasn't gone out: check the Collect workflow.`}
+        </div>
+        <p className="help">Each morning after the 05:17 UTC collector run, your bot sends one message with:</p>
+        <ul className="list">
+          <li>leads with an important change since the last digest, a competitor's audit of a lead you're working first;</li>
+          <li>outreach steps due today;</li>
+          <li>next steps that have come due.</li>
+        </ul>
+        <p className="help">Lead names open the lead here. To send one now, run the Collect workflow by hand and tick "Send the Telegram digest". The bot's token and chat are GitHub secrets (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID).</p>
+        <div><a className="btn sm" href="https://github.com/0xaitch/audit-radar/actions/workflows/collect.yml" target="_blank" rel="noreferrer">Open the workflow <External size={12} /></a></div>
+      </div>
+    </div>
   );
 }
 

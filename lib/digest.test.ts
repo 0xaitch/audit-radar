@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { formatDigest, type DigestData } from "./digest.ts";
+import { digestHealth, formatDigest, type DigestData } from "./digest.ts";
 
 const base: DigestData = {
   since: "2026-12-27T05:30:00Z", today: "2026-12-28", leads: [], moreLeads: 0, tasks: [], steps: [],
@@ -39,4 +39,11 @@ describe("formatDigest", () => {
     expect(text).toContain("cut to fit Telegram");
     expect(text.match(/<a /g)?.length).toBe(text.match(/<\/a>/g)?.length);
   });
+});
+
+describe("digestHealth", () => {
+  const now = new Date("2026-12-30T12:00:00Z");
+  it("is idle before the first digest", () => expect(digestHealth(null, now)).toBe("idle"));
+  it("is good within 26 hours of the last send", () => expect(digestHealth({ lastAt: "2026-12-29T11:00:00Z" }, now)).toBe("good"));
+  it("is late after a missed day", () => expect(digestHealth({ lastAt: "2026-12-29T09:00:00Z" }, now)).toBe("bad"));
 });

@@ -33,6 +33,6 @@ if (!token || !chatId) {
   process.exit(0);
 }
 await sendTelegram(token, chatId, html);
-await markDigestSent(started);
+await markDigestSent(started, { leads: data.leads.length + data.moreLeads, tasks: data.tasks.length, steps: data.steps.length });
 console.log(`[digest] sent: ${data.leads.length + data.moreLeads} changed leads, ${data.tasks.length} outreach steps, ${data.steps.length} next steps`);
 process.exit(0);
