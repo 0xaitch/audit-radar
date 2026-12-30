@@ -5,3 +5,5 @@ export const CRM_LABELS: Record<CrmStage, string> = {
   new: "New", researching: "Researching", contacted: "Contacted", in_talks: "In talks",
   proposal: "Proposal", won: "Won", lost: "Lost", not_fit: "Not a fit",
 };
+/** Stages where you're actively working a lead. */
+export const WORKING_STAGES: readonly CrmStage[] = ["researching", "contacted", "in_talks", "proposal"];

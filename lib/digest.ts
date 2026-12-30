@@ -7,8 +7,9 @@ import { db } from "./db.ts";
 import { BANDS, type Band } from "./rubric.ts";
 import { tasksDue } from "./outreach.ts";
 import { CHANNEL_LABELS } from "./channels.ts";
+import { WORKING_STAGES } from "./crm.ts";
 
-export interface DigestLead { id: number; name: string; band: Band; score: number; whyNow: string; events: string[] }
+export interface DigestLead { id: number; name: string; band: Band; score: number; whyNow: string; events: string[]; working?: boolean }
 export interface DigestTask { projectId: number; project: string; channel: string; person: string | null; due: string; step: number; steps: number }
 export interface DigestStep { projectId: number; project: string; text: string; due: string }
 export interface DigestRun { finishedAt: string | null; error: string | null; read?: number; created?: number; significant?: number; scanned?: number; profiles?: number; siteContacts?: number }
@@ -31,19 +32,23 @@ export async function gatherDigest(now = new Date()): Promise<DigestData> {
   const since = state?.value.lastAt ?? new Date(now.getTime() - 24 * 3_600_000).toISOString();
   const today = now.toISOString().slice(0, 10);
 
-  const evs = await conn.query<{ id: number; name: string; band: Band; score: number; why_now: string; title: string; at: string }>(
-    `select p.id, p.name, p.band, p.score, p.why_now, e.title, e.at
+  // Leads, plus any lead you're working whatever its band.
+  const evs = await conn.query<{ id: number; name: string; band: Band; score: number; why_now: string; title: string; at: string; crm_stage: string }>(
+    `select p.id, p.name, p.band, p.score, p.why_now, e.title, e.at, p.crm_stage
      from events e join projects p on p.id = e.project_id
-     where e.significant and e.at > $1 and not p.hidden and p.band = any($2) and p.crm_stage not in ('won', 'lost', 'not_fit')
-     order by p.score desc, e.at desc`, [since, LEAD_BANDS]);
+     where e.significant and e.at > $1 and not p.hidden and (p.band = any($2) or p.crm_stage = any($3))
+       and p.crm_stage not in ('won', 'lost', 'not_fit')
+     order by p.score desc, e.at desc`, [since, LEAD_BANDS, WORKING_STAGES]);
   const byId = new Map<number, DigestLead>();
   for (const e of evs) {
-    const l = byId.get(e.id) ?? { id: e.id, name: e.name, band: e.band, score: e.score, whyNow: e.why_now, events: [] };
+    const l = byId.get(e.id) ?? { id: e.id, name: e.name, band: e.band, score: e.score, whyNow: e.why_now, events: [], working: WORKING_STAGES.includes(e.crm_stage as never) };
     if (!l.events.includes(e.title)) l.events.push(e.title);
     byId.set(e.id, l);
   }
-  // Exploits and new bounties first, then by score.
-  const urgent = (l: DigestLead) => l.events.some((t) => /exploit|bounty|Deploy records/i.test(t)) ? 1 : 0;
+  // A competitor's audit of a lead you're working first, then exploits, bounties, deploys and new audits, then by score.
+  const urgent = (l: DigestLead) =>
+    l.working && l.events.some((t) => /^New audit by/.test(t)) ? 2
+    : l.events.some((t) => /exploit|bounty|Deploy records|^New audit by/i.test(t)) ? 1 : 0;
   const all = [...byId.values()].sort((a, b) => urgent(b) - urgent(a) || b.score - a.score);
 
   const tasks = (await tasksDue(0)).map((t) => ({

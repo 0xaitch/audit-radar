@@ -14,7 +14,8 @@ import {
 import { addEvent, getSettings, upsertContacts, type ProjectRow, type RepoSummary } from "./store.ts";
 import { rescore } from "./scoring.ts";
 import { scanProject } from "./scanning.ts";
-import { BANDS, compact } from "./rubric.ts";
+import { BANDS, compact, monthYear } from "./rubric.ts";
+import { WORKING_STAGES } from "./crm.ts";
 
 /**
  * One collector run: discover → enrich → find audits → score → note what changed → auto-scan.
@@ -357,6 +358,27 @@ async function saveProject(row: Partial<ProjectRow>, prev?: ProjectRow): Promise
 
 type Change = { kind: string; title: string; detail?: string | null; url?: string | null; significant?: boolean };
 
+export const AUDIT_FRESH_DAYS = 120;
+
+/**
+ * A newly found audit. Another firm's audit of a lead you're working is always worth knowing (you
+ * lost it, or there's a fix review or next release to pitch). On other leads only a recent,
+ * confirmed one counts: a new report source can surface audits from years ago. Hexens' own never alerts.
+ */
+export function auditChange(prev: ProjectRow, audit: NonNullable<ProjectRow["audit"]>, leadBand: boolean, now = Date.now()): Change {
+  const by = audit.auditor;
+  const hexens = /hexens/i.test(by ?? "");
+  const working = WORKING_STAGES.includes(prev.crm_stage);
+  const fresh = !!audit.date && now - Date.parse(audit.date) <= AUDIT_FRESH_DAYS * 86_400_000;
+  const when = audit.date ? ` (${monthYear(audit.date)})` : "";
+  const title = hexens ? `Hexens audit published${when}` : fresh || working ? `New audit by ${by ?? "another firm"}${when}` : `Audit found${by ? `: ${by}` : ""}`;
+  const notes = [
+    working && !hexens ? "You're working this lead: check if the audit is lost, or pitch a fix review or the next release" : null,
+    audit.possible ? "Possible match by name" : null,
+  ].filter(Boolean);
+  return { kind: "audit", title, detail: notes.join(" · ") || null, url: audit.url, significant: !hexens && (working || (leadBand && fresh && !audit.possible)) };
+}
+
 /** Changes worth a line on the timeline. Significant ones move the lead to the top of the sheet. */
 export function diff(prev: ProjectRow | undefined, next: Partial<ProjectRow>, band: ProjectRow["band"]): Change[] {
   const out: Change[] = [];
@@ -406,9 +428,7 @@ export function diff(prev: ProjectRow | undefined, next: Partial<ProjectRow>, ba
       break;
     }
   }
-  if (next.audit && (next.audit.url !== prev.audit?.url) && (next.audit.date ?? "") > (prev.audit?.date ?? "")) {
-    out.push({ kind: "audit", title: `Audit found${next.audit.auditor ? `: ${next.audit.auditor}` : ""}`, detail: next.audit.possible ? "Possible match by name" : null, url: next.audit.url });
-  }
+  if (next.audit && (next.audit.url !== prev.audit?.url) && (next.audit.date ?? "") > (prev.audit?.date ?? "")) out.push(auditChange(prev, next.audit, leadBand));
   for (const r of next.repos ?? []) {
     const before = prev.repos.find((x) => x.name === r.name);
     if (!before?.codeEntries) continue; // first reading with code tracking: baseline only

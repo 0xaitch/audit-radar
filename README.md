@@ -98,6 +98,7 @@ Orgs that turn out not to be crypto, and aren't on DefiLlama, are marked and ski
 - **New deployment networks:** a mainnet the deploy records didn't have before. Testnets are noted on the timeline without moving the lead.
 - **A new bug bounty:** launched in the last 60 days. It means a security budget, and code that is live or about to be.
 - **An exploit:** the project's own in the last 90 days, or one in the last 30 days of a protocol it forked, which often shares the bug.
+- **A competitor's new audit** (`auditChange` in `lib/collect.ts`): on a lead you're working (Researching to Proposal) any newly found audit counts, even a name-only match, because you may have lost it or can pitch a fix review or the next release. It goes to the top of the digest. On other leads only a confirmed audit dated within 120 days counts, since a new report source can surface old audits. Hexens' own audits never alert.
 
 The first reading of a repo is a baseline: nothing in it counts as new, so old projects don't all look as if they just shipped. Significant events move the lead to the top of the *Changed* queue. Run statistics go into `runs` (without project names, because the repo and its Action logs are public).
 
@@ -172,7 +173,7 @@ A Next.js 16 app (`app/`). Pages are rendered on the server from the database. C
 
 **Leads** (`app/(app)/page.tsx`, `app/_components/inbox.tsx`) is a triage inbox:
 - **The list (left):** every lead shows the reason it matters, its stack, TVL, commits in the last 30 days and a score ring. A dot marks leads that changed since you last opened them; this is kept in your browser.
-- **Queues:** Leads (best first), Changed, Re-audit due (100+ commits since audit), Pipeline, Starred, Hexens clients and Watchlist. Search, sort and stack or stage filters sit above the list.
+- **Queues:** Leads (best first), Changed, Re-audit due (100+ commits since audit), Pipeline, Starred, Hexens clients and Watchlist. Search, sort and stack, last-auditor (or *No public audit*) and stage filters sit above the list. Picking an auditor sorts by most code since that audit, for re-audit pitches against a competitor's old work.
 - **Keyboard:** `j`/`k` or the arrow keys move, `s` stars, `/` searches.
 - **The detail (right)** (`lead-panel.tsx`):
   - the why-now line, key facts and the score breakdown;

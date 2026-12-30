@@ -64,11 +64,14 @@ function inQueue(r: LeadRow, q: Queue, starred: boolean, now: number): boolean {
   }
 }
 
+const NO_AUDIT = "__none";
+
 export function LeadsInbox({ rows, sequences }: { rows: LeadRow[]; sequences: SequenceOption[] }) {
   const [queue, setQueue] = useState<Queue>("leads");
   const [sort, setSort] = useState<SortKey | null>(null);
   const [q, setQ] = useState("");
   const [stack, setStack] = useState("");
+  const [auditor, setAuditor] = useState(""); // "" any · NONE no public audit · else the last auditor
   const [band, setBand] = useState<"" | Band>("");
   const [selected, setSelected] = useState<number | null>(null);
   const [mobileOpen, setMobileOpen] = useState(false);
@@ -120,6 +123,14 @@ export function LeadsInbox({ rows, sequences }: { rows: LeadRow[]; sequences: Se
     return [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, 14).map(([l]) => l);
   }, [visible]);
 
+  // Last auditors of the leads in this queue, most common first.
+  const auditors = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const r of visible) if (r.audit?.auditor && inQueue(r, queue, isStarred(r), now)) m.set(r.audit.auditor, (m.get(r.audit.auditor) ?? 0) + 1);
+    if (auditor && auditor !== NO_AUDIT && !m.has(auditor)) m.set(auditor, 0); // keep the current pick listed
+    return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([a, n]) => ({ a, n }));
+  }, [visible, queue, isStarred, now, auditor]);
+
   const activeSort: SortKey = sort ?? QUEUES.find((x) => x.key === queue)!.sort;
 
   const list = useMemo(() => {
@@ -127,8 +138,9 @@ export function LeadsInbox({ rows, sequences }: { rows: LeadRow[]; sequences: Se
     const xs = visible.filter((r) => {
       if (!inQueue(r, queue, isStarred(r), now)) return false;
       if (stack && !r.languages.includes(stack)) return false;
+      if (auditor === NO_AUDIT ? !!r.audit : auditor && r.audit?.auditor !== auditor) return false;
       if (band && r.band !== band) return false;
-      if (needle && !`${r.name} ${r.owner ?? ""} ${r.category ?? ""} ${r.poc ?? ""} ${r.languages.join(" ")}`.toLowerCase().includes(needle)) return false;
+      if (needle && !`${r.name} ${r.owner ?? ""} ${r.category ?? ""} ${r.poc ?? ""} ${r.languages.join(" ")} ${r.audit?.auditor ?? ""}`.toLowerCase().includes(needle)) return false;
       return true;
     });
     const val = (r: LeadRow): number | string =>
@@ -144,7 +156,7 @@ export function LeadsInbox({ rows, sequences }: { rows: LeadRow[]; sequences: Se
       if (va === vb) return b.score - a.score;
       return (va < vb ? -1 : 1) * (asc ? 1 : -1);
     });
-  }, [visible, queue, stack, band, q, activeSort, isStarred, now]);
+  }, [visible, queue, stack, auditor, band, q, activeSort, isStarred, now]);
 
   const shown = list.slice(0, limit);
 
@@ -167,7 +179,7 @@ export function LeadsInbox({ rows, sequences }: { rows: LeadRow[]; sequences: Se
     const row = id ? rows.find((r) => r.id === id) : undefined;
     if (!row) return;
     setQueue(row.band === "client" ? "clients" : row.band === "A" || row.band === "E" ? "watchlist" : "leads");
-    setQ(""); setStack(""); setBand("");
+    setQ(""); setStack(""); setAuditor(""); setBand("");
     setSelected(id); setMobileOpen(true);
     window.history.replaceState(null, "", window.location.pathname);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -206,7 +218,7 @@ export function LeadsInbox({ rows, sequences }: { rows: LeadRow[]; sequences: Se
 
   const pickQueue = (k: Queue) => { setQueue(k); setSort(null); setLimit(PAGE); listRef.current?.scrollTo({ top: 0 }); };
   const current = rows.find((r) => r.id === selected) ?? null;
-  const filtersOn = !!(q || stack || band);
+  const filtersOn = !!(q || stack || auditor || band);
 
   return (
     <div className={`inbox${mobileOpen && current ? " show-detail" : ""}`}>
@@ -222,7 +234,7 @@ export function LeadsInbox({ rows, sequences }: { rows: LeadRow[]; sequences: Se
           <label className="search">
             <Search size={14} />
             <span className="sr-only">Search</span>
-            <input ref={searchRef} className="input" placeholder="Search name, person, stack" value={q} onChange={(e) => { setQ(e.target.value); setLimit(PAGE); }} />
+            <input ref={searchRef} className="input" placeholder="Search name, person, stack, auditor" value={q} onChange={(e) => { setQ(e.target.value); setLimit(PAGE); }} />
             <kbd>/</kbd>
           </label>
         </div>
@@ -234,12 +246,17 @@ export function LeadsInbox({ rows, sequences }: { rows: LeadRow[]; sequences: Se
             <option value="">Any stack</option>
             {stacks.map((s) => <option key={s} value={s}>{s}</option>)}
           </select>
+          <select className="select bare" value={auditor} onChange={(e) => { setAuditor(e.target.value); if (e.target.value && e.target.value !== NO_AUDIT && !sort) setSort("since"); }} aria-label="Last audited by" title="Last public audit by">
+            <option value="">Any auditor</option>
+            <option value={NO_AUDIT}>No public audit</option>
+            {auditors.map(({ a, n }) => <option key={a} value={a}>{a} · {n}</option>)}
+          </select>
           <select className="select bare" value={band} onChange={(e) => setBand(e.target.value as Band | "")} aria-label="Stage">
             <option value="">Any stage</option>
             {(["C", "B", "D", "client", "E", "A"] as Band[]).map((b) => <option key={b} value={b}>{BANDS[b].label}</option>)}
           </select>
           <span className="spacer" />
-          {filtersOn ? <button className="btn ghost sm" onClick={() => { setQ(""); setStack(""); setBand(""); }}>Clear</button> : <span className="count-label">{list.length}</span>}
+          {filtersOn ? <button className="btn ghost sm" onClick={() => { setQ(""); setStack(""); setAuditor(""); setBand(""); }}>Clear</button> : <span className="count-label">{list.length}</span>}
         </div>
 
         <div className="items" ref={listRef}>

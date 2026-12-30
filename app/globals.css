@@ -200,7 +200,8 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; line-height:
 .queues .n { font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
 .queues button[aria-selected="true"] .n { color: var(--accent-ink); opacity: 0.8; }
 .list-tools { display: flex; align-items: center; gap: 4px; padding: 4px 10px; }
-.list-tools.sub { padding: 2px 6px 8px; border-bottom: 1px solid var(--line); }
+.list-tools.sub { padding: 2px 6px 8px; border-bottom: 1px solid var(--line); flex-wrap: wrap; row-gap: 2px; }
+.list-tools.sub .select.bare { min-width: 0; max-width: 100%; }
 .count-label { font-family: var(--mono); font-size: 11px; color: var(--ink-3); padding-right: 6px; }
 
 .items { flex: 1; overflow: auto; overscroll-behavior: contain; }

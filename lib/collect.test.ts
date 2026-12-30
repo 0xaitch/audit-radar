@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { diff, findAudit, findContest } from "./collect.ts";
+import { auditChange, diff, findAudit, findContest } from "./collect.ts";
 import { render, varsFor } from "./outreach.ts";
 import type { ProjectRow } from "./store.ts";
 
@@ -27,6 +27,32 @@ describe("diff", () => {
   });
   it("stays quiet when nothing changed", () => {
     expect(diff(prev, { repos: prev.repos, activity: prev.activity, commits_since_audit: 40 }, "B")).toEqual([]);
+  });
+});
+
+describe("audit alerts", () => {
+  const audit = (over: Partial<NonNullable<ProjectRow["audit"]>> = {}) => ({ date: day(10).slice(0, 10), auditor: "Spearbit", url: "u", source: "repo", possible: false, ...over });
+  const working = { ...prev, crm_stage: "in_talks" } as ProjectRow;
+  const fresh = { ...prev, crm_stage: "new" } as ProjectRow;
+
+  it("flags a competitor's recent audit of a lead", () => {
+    expect(auditChange(fresh, audit(), true)).toMatchObject({ significant: true, detail: null });
+    expect(auditChange(fresh, audit(), true).title).toMatch(/^New audit by Spearbit \(/);
+  });
+  it("always flags it on a lead you're working, even an old or name-only match", () => {
+    const c = auditChange(working, audit({ date: "2024-03-01", possible: true }), false);
+    expect(c).toMatchObject({ title: "New audit by Spearbit (Mar 2024)", significant: true });
+    expect(c.detail).toMatch(/You're working this lead.*Possible match by name/);
+  });
+  it("stays quiet on old audits, name-only matches and watchlist entries", () => {
+    expect(auditChange(fresh, audit({ date: "2024-03-01" }), true)).toMatchObject({ title: "Audit found: Spearbit", significant: false });
+    expect(auditChange(fresh, audit({ possible: true }), true).significant).toBe(false);
+    expect(auditChange(fresh, audit(), false).significant).toBe(false);
+    expect(auditChange(fresh, audit({ date: null }), true).significant).toBe(false);
+  });
+  it("never alerts on Hexens' own audit", () => {
+    expect(auditChange(working, audit({ auditor: "Hexens" }), true)).toMatchObject({ significant: false, detail: null });
+    expect(auditChange(working, audit({ auditor: "Hexens" }), true).title).toMatch(/^Hexens audit published/);
   });
 });
 
