@@ -7,7 +7,7 @@ import type { Channel } from "@/lib/store.ts";
 import { toggleStar } from "../actions.ts";
 import { money } from "./format.ts";
 import { Search, Star } from "./icons.tsx";
-import { Avatar, BandDot, ScoreRing, StageChip } from "./bits.tsx";
+import { Avatar, BandDot, ColumnResizer, ScoreRing, StageChip, restoreColumnWidths } from "./bits.tsx";
 import { LeadPanel } from "./lead-panel.tsx";
 
 export interface LeadRow {
@@ -216,12 +216,15 @@ export function LeadsInbox({ rows, sequences }: { rows: LeadRow[]; sequences: Se
     return () => window.removeEventListener("keydown", onKey);
   }, [move, star, rows, selected]);
 
+  const inboxRef = useRef<HTMLDivElement>(null);
+  useEffect(() => { if (inboxRef.current) restoreColumnWidths(inboxRef.current); }, []);
+
   const pickQueue = (k: Queue) => { setQueue(k); setSort(null); setLimit(PAGE); listRef.current?.scrollTo({ top: 0 }); };
   const current = rows.find((r) => r.id === selected) ?? null;
   const filtersOn = !!(q || stack || auditor || band);
 
   return (
-    <div className={`inbox${mobileOpen && current ? " show-detail" : ""}`}>
+    <div ref={inboxRef} className={`inbox${mobileOpen && current ? " show-detail" : ""}`}>
       <section className="inbox-list" aria-label="Leads">
         <div className="queues" role="tablist" aria-label="Queues">
           {QUEUES.map((x) => (
@@ -311,6 +314,7 @@ export function LeadsInbox({ rows, sequences }: { rows: LeadRow[]; sequences: Se
           ) : null}
         </div>
         <div className="keys" aria-hidden="true"><kbd>j</kbd><kbd>k</kbd> move <kbd>s</kbd> star <kbd>/</kbd> search</div>
+        <ColumnResizer name="--list-w" edge="right" label="Resize the lead list" />
       </section>
 
       <section className="inbox-detail" aria-label="Lead detail">

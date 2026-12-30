@@ -15,7 +15,7 @@ import {
   startSequence, stopSequence, updateLinks,
 } from "../actions.ts";
 import { ago, money, monthYear, shortDate, today } from "./format.ts";
-import { Avatar, BandDot, ScoreRing } from "./bits.tsx";
+import { Avatar, BandDot, ColumnResizer, ScoreRing } from "./bits.tsx";
 import { ChannelIcon, Chevron, Copy, External, Eye, GitHub, Globe, Mail, Plus, Scan, Star, Telegram, Trash, XLogo } from "./icons.tsx";
 import { toast } from "./toast.tsx";
 import type { SequenceOption } from "./inbox.tsx";
@@ -443,6 +443,7 @@ function Pipeline({ d, sequences, act }: { d: ProjectDetail; sequences: Sequence
 
   return (
     <aside className="panel-side">
+      <ColumnResizer name="--side-w" edge="left" label="Resize the pipeline sidebar" />
       <div>
         <h4 className="section-title">Pipeline</h4>
         <div className="field">

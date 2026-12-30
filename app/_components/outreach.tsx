@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
 import type { DueTask } from "@/lib/outreach.ts";
 import type { DraftBasis } from "@/lib/scan-facts.ts";
 import type { Channel, SequenceRow, SequenceStep } from "@/lib/store.ts";
@@ -181,18 +181,51 @@ function Sequences({ sequences }: { sequences: SequenceRow[] }) {
             <button className="btn ghost sm" onClick={() => setEditing(s)}>Edit</button>
           </div>
         ))}
-        <p className="help" style={{ margin: 0 }}>Fields: {"{{first_name}} {{project}} {{trigger_sentence}} {{coverage_sentence}} {{why_now}} {{service}} {{since_audit}} {{audit_by}} {{stack}} {{similar}} {{milestone}} {{tvl}} {{firm}} {{sender}}"}</p>
-        <p className="help" style={{ margin: 0 }}>From the latest scan, if under 30 days old: {"{{trigger_sentence}}"} opens with its newest sourced event and {"{{service}}"} names the best-fit service. {"{{coverage_sentence}}"} says no public audit was found; scans miss audits, so check before sending one that uses it.</p>
       </div>
     </div>
   );
 }
+
+/** Template fields, in the order they're offered. Scan-based ones use the latest scan if it's under 30 days old. */
+const FIELDS: { key: string; label: string; hint: string; warn?: boolean }[] = [
+  { key: "first_name", label: "First name", hint: "The contact's first name, or \"there\" if unknown" },
+  { key: "project", label: "Project", hint: "The project's name" },
+  { key: "trigger_sentence", label: "Opening line", hint: "The scan's newest sourced event, else the tracker's own signal (launch branch, commits since audit, raise, TVL, release)" },
+  { key: "why_now", label: "Why now", hint: "The scan's newest sourced event only; empty without a recent scan" },
+  { key: "service", label: "Service", hint: "Best-fit service from the scan, e.g. \"penetration test\"; \"security review\" without one" },
+  { key: "since_audit", label: "Commits since audit", hint: "Number of commits since the last public audit" },
+  { key: "audit_by", label: "Last auditor", hint: "\" (Firm, Mon YYYY)\" for the last audit; empty if none" },
+  { key: "stack", label: "Stack", hint: "Contract languages, e.g. Solidity/Rust" },
+  { key: "similar", label: "Similar clients", hint: "Hexens clients like this project" },
+  { key: "milestone", label: "Milestone", hint: "\"mainnet\" if they're on testnet, else \"your next release\"" },
+  { key: "tvl", label: "TVL", hint: "e.g. $12M; empty if unknown" },
+  { key: "firm", label: "Your firm", hint: "Your firm's name from Settings" },
+  { key: "sender", label: "Your name", hint: "Your name from Settings" },
+  { key: "coverage_sentence", label: "No-audit line", hint: "Says the scan found no public audit. Scans miss audits: check before sending", warn: true },
+];
 
 function SequenceEditor({ seq, onDone }: { seq: SequenceRow | null; onDone: () => void }) {
   const [name, setName] = useState(seq?.name ?? "");
   const [steps, setSteps] = useState<SequenceStep[]>(seq?.steps ?? [{ day: 0, channel: "x", body: "" }]);
   const [pending, start] = useTransition();
   const set = (i: number, patch: Partial<SequenceStep>) => setSteps((xs) => xs.map((s, k) => (k === i ? { ...s, ...patch } : s)));
+  // The text box a field goes into: the last one focused, else the last step's message.
+  const target = useRef<{ i: number; part: "body" | "subject"; el: HTMLInputElement | HTMLTextAreaElement } | null>(null);
+  const track = (i: number, part: "body" | "subject") => (e: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>) => { target.current = { i, part, el: e.currentTarget }; };
+  const insert = (key: string) => {
+    const token = `{{${key}}}`;
+    const a = document.activeElement;
+    if ((a instanceof HTMLInputElement || a instanceof HTMLTextAreaElement) && a.dataset.step) target.current = { i: Number(a.dataset.step), part: a.dataset.part as "body" | "subject", el: a };
+    const t = target.current && target.current.el.isConnected && target.current.i < steps.length ? target.current : null;
+    const i = t?.i ?? steps.length - 1;
+    const part = t?.part ?? "body";
+    if (i < 0) return;
+    const text = (part === "subject" ? steps[i].subject : steps[i].body) ?? "";
+    const from = t ? t.el.selectionStart ?? text.length : text.length;
+    const to = t ? t.el.selectionEnd ?? from : from;
+    set(i, { [part]: text.slice(0, from) + token + text.slice(to) });
+    if (t) requestAnimationFrame(() => { t.el.focus(); t.el.setSelectionRange(from + token.length, from + token.length); });
+  };
   return (
     <form className="callout" onSubmit={(e) => { e.preventDefault(); start(async () => { try { await saveSequence(seq?.id ?? null, name, steps); toast("Sequence saved"); onDone(); } catch (err) { toast((err as Error).message, true); } }); }}>
       <div className="field" style={{ marginBottom: 10 }}><label>Name</label><input className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Founder · 4 touches" autoFocus /></div>
@@ -208,9 +241,15 @@ function SequenceEditor({ seq, onDone }: { seq: SequenceRow | null; onDone: () =
               <div style={{ flex: 1 }} />
               <button type="button" className="btn ghost sm danger" aria-label="Remove step" onClick={() => setSteps((xs) => xs.filter((_, k) => k !== i))}><Trash size={13} /></button>
             </div>
-            {s.channel === "email" ? <input className="input" value={s.subject ?? ""} onChange={(e) => set(i, { subject: e.target.value })} placeholder="Subject" /> : null}
-            <textarea className="input" rows={4} value={s.body} onChange={(e) => set(i, { body: e.target.value })} placeholder="Hi {{first_name}}, …" />
+            {s.channel === "email" ? <input className="input" value={s.subject ?? ""} onChange={(e) => set(i, { subject: e.target.value })} data-step={i} data-part="subject" onFocus={track(i, "subject")} placeholder="Subject" /> : null}
+            <textarea className="input" rows={4} value={s.body} onChange={(e) => set(i, { body: e.target.value })} data-step={i} data-part="body" onFocus={track(i, "body")} placeholder="Hi {{first_name}}, …" />
           </div>
+        ))}
+      </div>
+      <div className="fields">
+        <span className="faint">Insert field</span>
+        {FIELDS.map((f) => (
+          <button key={f.key} type="button" className={`field-chip${f.warn ? " warn" : ""}`} title={`{{${f.key}}}: ${f.hint}`} onMouseDown={(e) => e.preventDefault()} onClick={() => insert(f.key)}>{f.label}</button>
         ))}
       </div>
       <div style={{ display: "flex", gap: 6, marginTop: 10 }}>

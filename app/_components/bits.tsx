@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { BANDS, type Band } from "@/lib/rubric.ts";
 import { CRM_LABELS, type CrmStage } from "@/lib/crm.ts";
 import { initials } from "./format.ts";
@@ -54,5 +54,84 @@ export function ScoreMeter({ score }: { score: number }) {
       <span className="v">{score}</span>
       <span className="meter" aria-hidden="true"><i style={{ width: `${Math.max(2, score)}%` }} /></span>
     </span>
+  );
+}
+
+/** Widths the user dragged the Leads columns to, kept in this browser. */
+export type ColumnVar = "--list-w" | "--side-w";
+const WIDTH_LIMITS: Record<ColumnVar, [number, number]> = { "--list-w": [300, 720], "--side-w": [260, 560] };
+const MIN_MAIN = 440; // room always left for the lead itself
+const storeKey = (name: ColumnVar) => `ar:${name}`;
+
+export function restoreColumnWidths(host: HTMLElement) {
+  for (const name of Object.keys(WIDTH_LIMITS) as ColumnVar[]) {
+    const w = Number(localStorage.getItem(storeKey(name)));
+    if (w) host.style.setProperty(name, `${w}px`);
+  }
+}
+
+/** A draggable divider on one edge of a Leads column. Drag, use the arrow keys, or double-click to reset. */
+export function ColumnResizer({ name, edge, label }: { name: ColumnVar; edge: "left" | "right"; label: string }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const drag = useRef<{ x: number; w: number } | null>(null);
+  const [width, setWidth] = useState<number | null>(null);
+  const host = () => ref.current?.closest<HTMLElement>(".inbox") ?? null;
+  const columnWidth = () => ref.current?.parentElement?.getBoundingClientRect().width ?? 0;
+  const clamp = (w: number) => {
+    const h = host();
+    const [lo, hi] = WIDTH_LIMITS[name];
+    if (!h) return Math.round(Math.min(hi, Math.max(lo, w)));
+    // The other draggable column, if it's showing, also takes room from the lead.
+    const other = h.querySelector<HTMLElement>(`.resizer:not([data-name="${name}"])`);
+    const otherW = other && other.offsetParent ? other.parentElement!.getBoundingClientRect().width : 0;
+    const room = h.getBoundingClientRect().width - otherW - MIN_MAIN;
+    return Math.round(Math.max(lo, Math.min(hi, room, w)));
+  };
+  const apply = (w: number, save: boolean) => {
+    const v = clamp(w);
+    host()?.style.setProperty(name, `${v}px`);
+    setWidth(v);
+    if (save) localStorage.setItem(storeKey(name), String(v));
+  };
+  const reset = () => { host()?.style.removeProperty(name); localStorage.removeItem(storeKey(name)); setWidth(null); };
+  const sign = edge === "right" ? 1 : -1; // moving the divider right grows a left-hand column
+
+  return (
+    <div
+      ref={ref}
+      className={`resizer ${edge}`}
+      data-name={name}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuemin={WIDTH_LIMITS[name][0]}
+      aria-valuemax={WIDTH_LIMITS[name][1]}
+      aria-valuenow={width ?? undefined}
+      tabIndex={0}
+      title="Drag to resize · double-click to reset"
+      onPointerDown={(e) => {
+        if (e.button !== 0) return;
+        e.preventDefault();
+        try { e.currentTarget.setPointerCapture(e.pointerId); } catch { /* synthetic events have no pointer to capture */ }
+        drag.current = { x: e.clientX, w: columnWidth() };
+        document.body.classList.add("resizing");
+      }}
+      onPointerMove={(e) => { if (drag.current) apply(drag.current.w + sign * (e.clientX - drag.current.x), false); }}
+      onPointerUp={(e) => {
+        if (!drag.current) return;
+        apply(drag.current.w + sign * (e.clientX - drag.current.x), true);
+        drag.current = null;
+        document.body.classList.remove("resizing");
+      }}
+      onPointerCancel={() => { drag.current = null; document.body.classList.remove("resizing"); }}
+      onDoubleClick={reset}
+      onKeyDown={(e) => {
+        const step = e.shiftKey ? 64 : 16;
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          apply(columnWidth() + sign * (e.key === "ArrowRight" ? step : -step), true);
+        } else if (e.key === "Home" || e.key === "Escape") { e.preventDefault(); reset(); }
+      }}
+    />
   );
 }
