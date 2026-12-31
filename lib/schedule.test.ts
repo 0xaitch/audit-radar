@@ -28,8 +28,12 @@ describe("dueSlots", () => {
   it("skips a slot missed by more than three hours instead of sending it late", () => {
     expect(slots(karachi, { collect: "2026-12-31" }, "2026-12-31T05:10:00Z")).toEqual([]); // 10:10 local
   });
+  it("still runs a late collector, until the end of the local day", () => {
+    expect(slots(karachi, { morning: "2026-12-31" }, "2026-12-31T12:04:00Z")).toEqual(["collect@2026-12-31"]); // 17:04 local
+    expect(slots(karachi, { morning: "2026-12-31" }, "2026-12-31T19:04:00Z")).toEqual([]); // 00:04 next day, outside its day
+  });
   it("sends the evening update at 7pm local", () => {
-    expect(slots(karachi, {}, "2026-12-31T14:04:00Z")).toEqual(["evening@2026-12-31"]);
+    expect(slots(karachi, { collect: "2026-12-31" }, "2026-12-31T14:04:00Z")).toEqual(["evening@2026-12-31"]);
   });
   it("counts a slot whose window runs past midnight for the day it started", () => {
     const late: Schedule = { ...karachi, eveningAt: "23:00" };

@@ -4,7 +4,8 @@
  *
  * GitHub's scheduler only knows UTC and can start late, so the workflow wakes every 30 minutes
  * and asks dueSlots() what's due. A slot runs once per local day, at the first wake-up after its
- * time and within SLOT_WINDOW_MIN of it; a day missed by more than that is skipped, not sent late.
+ * time. A message missed by more than SLOT_WINDOW_MIN is skipped, not sent late; the collector stays
+ * due until the end of the local day, since a late run is still worth having.
  */
 
 export type Slot = "collect" | "morning" | "evening";
@@ -73,9 +74,10 @@ export function dueSlots(s: Schedule, state: SlotState, now = new Date()): { slo
   const due: { slot: Slot; date: string }[] = [];
   for (const slot of SLOTS) {
     const at = toMinutes(slotTime(s, slot));
-    if (minutes >= at && minutes < at + SLOT_WINDOW_MIN) {
+    const window = slot === "collect" ? Math.max(SLOT_WINDOW_MIN, 1440 - at) : SLOT_WINDOW_MIN;
+    if (minutes >= at && minutes < at + window) {
       if (state[slot] !== date) due.push({ slot, date });
-    } else if (at + SLOT_WINDOW_MIN > 1440 && minutes < at + SLOT_WINDOW_MIN - 1440) {
+    } else if (at + window > 1440 && minutes < at + window - 1440) {
       const y = prevDay(date);
       if (state[slot] !== y) due.push({ slot, date: y });
     }
