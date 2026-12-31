@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { digestHealth, formatDigest, type DigestData } from "./digest.ts";
+import { digestHealth, formatDigest, formatEvening, type DigestData, type EveningData, type EveningItem } from "./digest.ts";
 
 const base: DigestData = {
   since: "2026-12-27T05:30:00Z", today: "2026-12-28", leads: [], moreLeads: 0, tasks: [], steps: [],
@@ -46,4 +46,36 @@ describe("digestHealth", () => {
   it("is idle before the first digest", () => expect(digestHealth(null, now)).toBe("idle"));
   it("is good within 26 hours of the last send", () => expect(digestHealth({ lastAt: "2026-12-29T11:00:00Z" }, now)).toBe("good"));
   it("is late after a missed day", () => expect(digestHealth({ lastAt: "2026-12-29T09:00:00Z" }, now)).toBe("bad"));
+});
+
+describe("formatEvening", () => {
+  const item = (o: Partial<EveningItem>): EveningItem => ({
+    projectId: 1, project: "Lead", stage: "contacted", person: null, sequence: "Founder", done: 1, total: 4,
+    sentToday: [], skippedToday: 0, repliedToday: false, finishedToday: false, open: [], next: null, ...o,
+  });
+  const d: EveningData = {
+    today: "2026-12-31", tomorrow: "2027-01-01",
+    items: [
+      item({ projectId: 1, project: "Hydration DEX", person: "Martin", done: 2, sentToday: ["x"], next: { step: 3, channel: "telegram", due: "2027-01-01" } }),
+      item({ projectId: 2, project: "Osmosis <DEX>", stage: "in_talks", repliedToday: true }),
+      item({ projectId: 3, project: "KPK", stage: "researching", done: 0, open: [{ step: 1, channel: "email", due: "2026-12-29" }] }),
+    ],
+  };
+  const text = formatEvening(d, "https://radar.example/");
+
+  it("sums up the day", () => {
+    expect(text).toContain("Today: 1 sent · 1 reply · 1 still to send\nTomorrow: 1 step");
+  });
+  it("groups by stage, closest to a deal first", () => {
+    expect(text.indexOf("<b>In talks</b>")).toBeLessThan(text.indexOf("<b>Contacted</b>"));
+    expect(text.indexOf("<b>Contacted</b>")).toBeLessThan(text.indexOf("<b>Researching</b>"));
+  });
+  it("says what happened and what's next", () => {
+    expect(text).toContain("Sent X today · then Telegram tomorrow");
+    expect(text).toContain("✅ Replied today, sequence stopped");
+    expect(text).toContain("⏳ Still to send: Email (was due 29 Dec)");
+  });
+  it("links leads and escapes names", () => {
+    expect(text).toContain('<a href="https://radar.example/?lead=2">Osmosis &lt;DEX&gt;</a>');
+  });
 });

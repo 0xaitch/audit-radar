@@ -1,14 +1,14 @@
-import { getSettings, recentRuns } from "@/lib/store.ts";
+import { getSchedule, getSettings, recentRuns } from "@/lib/store.ts";
 import { HEXENS_CLIENTS, INCUMBENTS } from "@/lib/hexens.ts";
 import { listPasskeys } from "@/lib/passkeys.ts";
-import { digestHealth, digestState } from "@/lib/digest.ts";
+import { digestHealth, digestState, eveningState } from "@/lib/digest.ts";
 import { SettingsForms } from "../../_components/settings.tsx";
 
 export const dynamic = "force-dynamic";
 export const metadata = { title: "Settings" };
 
 export default async function SettingsPage() {
-  const [s, runs, passkeys, digest] = await Promise.all([getSettings(), recentRuns(8), listPasskeys(), digestState()]);
+  const [s, runs, passkeys, digest, evening, schedule] = await Promise.all([getSettings(), recentRuns(8), listPasskeys(), digestState(), eveningState(), getSchedule()]);
   return (
     <main className="page">
       <SettingsForms
@@ -19,6 +19,8 @@ export default async function SettingsPage() {
         passkeys={passkeys}
         digest={digest}
         digestStatus={digestHealth(digest)}
+        evening={evening}
+        schedule={schedule}
       />
     </main>
   );

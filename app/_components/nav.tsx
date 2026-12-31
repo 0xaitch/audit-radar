@@ -1,6 +1,8 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
+import { syncTimeZone } from "../actions.ts";
 import { usePathname } from "next/navigation";
 import { Gear, Radar, Send } from "./icons.tsx";
 
@@ -21,4 +23,14 @@ export function Nav({ due }: { due: number }) {
       ))}
     </nav>
   );
+}
+
+/** Tells the server this browser's time zone, so the bot's messages follow you (unless Settings pins a zone). */
+export function TimeZoneSync({ saved, follow }: { saved: string; follow: boolean }) {
+  useEffect(() => {
+    if (!follow) return;
+    const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (tz && tz !== saved) void syncTimeZone(tz).catch(() => {});
+  }, [saved, follow]);
+  return null;
 }

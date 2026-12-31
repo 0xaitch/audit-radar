@@ -7,7 +7,7 @@ import { db } from "./db.ts";
 import { BANDS, type Band } from "./rubric.ts";
 import { tasksDue } from "./outreach.ts";
 import { CHANNEL_LABELS } from "./channels.ts";
-import { WORKING_STAGES } from "./crm.ts";
+import { CRM_LABELS, WORKING_STAGES, type CrmStage } from "./crm.ts";
 
 export interface DigestLead { id: number; name: string; band: Band; score: number; whyNow: string; events: string[]; working?: boolean }
 export interface DigestTask { projectId: number; project: string; channel: string; person: string | null; due: string; step: number; steps: number }
@@ -26,11 +26,11 @@ export interface DigestData {
 
 const LEAD_BANDS = ["B", "C", "D", "client"];
 
-export async function gatherDigest(now = new Date()): Promise<DigestData> {
+/** `today` is the user's local date (scripts/digest.ts passes it from the schedule's time zone). */
+export async function gatherDigest(now = new Date(), today = now.toISOString().slice(0, 10)): Promise<DigestData> {
   const conn = await db();
   const [state] = await conn.query<{ value: { lastAt?: string } }>(`select value from settings where key = 'digest'`);
   const since = state?.value.lastAt ?? new Date(now.getTime() - 24 * 3_600_000).toISOString();
-  const today = now.toISOString().slice(0, 10);
 
   // Leads, plus any lead you're working whatever its band.
   const evs = await conn.query<{ id: number; name: string; band: Band; score: number; why_now: string; title: string; at: string; crm_stage: string }>(
@@ -51,7 +51,7 @@ export async function gatherDigest(now = new Date()): Promise<DigestData> {
     : l.events.some((t) => /exploit|bounty|Deploy records|^New audit by/i.test(t)) ? 1 : 0;
   const all = [...byId.values()].sort((a, b) => urgent(b) - urgent(a) || b.score - a.score);
 
-  const tasks = (await tasksDue(0)).map((t) => ({
+  const tasks = (await tasksDue(0, today)).map((t) => ({
     projectId: t.project_id, project: t.project_name, channel: t.channel, due: String(t.due).slice(0, 10), step: t.step, steps: t.steps_total,
     person: t.contact_name ?? (t.x ? `@${t.x}` : t.email ?? t.telegram ?? t.github ?? null),
   }));
@@ -149,6 +149,153 @@ export function formatDigest(d: DigestData, dashboardUrl?: string | null): strin
     text = `${out.join("\n")}\n…(cut to fit Telegram)`;
   }
   return text;
+}
+
+/* ---------------------------------------------------------------- the evening outreach update */
+
+export interface EveningStep { step: number; channel: string; due: string }
+export interface EveningItem {
+  projectId: number;
+  project: string;
+  stage: CrmStage;
+  person: string | null;
+  sequence: string;
+  done: number; // steps sent or skipped
+  total: number;
+  sentToday: string[]; // channels
+  skippedToday: number;
+  repliedToday: boolean;
+  finishedToday: boolean; // the last step went out today and nobody has replied
+  open: EveningStep[]; // due by today and not yet sent
+  next: EveningStep | null; // the next step after today
+}
+export interface EveningData { today: string; tomorrow: string; items: EveningItem[] }
+export interface EveningState { lastAt: string; sequences?: number; sent?: number; replies?: number }
+
+/** Stages in the order the update lists them: closest to a deal first. */
+const STAGE_ORDER: CrmStage[] = ["proposal", "in_talks", "contacted", "researching", "new", "won", "lost", "not_fit"];
+const nextDay = (d: string) => new Date(Date.parse(`${d}T12:00:00Z`) + 86_400_000).toISOString().slice(0, 10);
+
+/** Every running sequence, plus any that got a reply or finished today, with what happened today and what's next. */
+export async function gatherEvening(timeZone: string, today: string): Promise<EveningData> {
+  const conn = await db();
+  const tomorrow = nextDay(today);
+  const ens = await conn.query<{
+    id: number; project_id: number; name: string; crm_stage: CrmStage; sequence_name: string; status: string; replied_today: boolean;
+    contact_name: string | null; x: string | null; email: string | null; telegram: string | null; github: string | null;
+  }>(
+    `select e.id, e.project_id, p.name, p.crm_stage, e.sequence_name, e.status,
+            c.name as contact_name, c.x, c.email, c.telegram, c.github,
+            (e.status = 'replied' and exists (select 1 from activity a where a.project_id = e.project_id and a.kind = 'reply'
+               and (a.at at time zone $1)::date = $2::date)) as replied_today
+     from enrollments e join projects p on p.id = e.project_id left join contacts c on c.id = e.contact_id
+     where not p.hidden and (
+       e.status = 'active'
+       or exists (select 1 from tasks t where t.enrollment_id = e.id and t.done_at is not null and (t.done_at at time zone $1)::date = $2::date)
+       or (e.status = 'replied' and exists (select 1 from activity a where a.project_id = e.project_id and a.kind = 'reply'
+             and (a.at at time zone $1)::date = $2::date)))
+     order by p.score desc, e.id`, [timeZone, today]);
+  if (!ens.length) return { today, tomorrow, items: [] };
+
+  const tasks = await conn.query<{ enrollment_id: number; step: number; steps_total: number; channel: string; due: string; status: string; done_on: string | null }>(
+    `select enrollment_id, step, steps_total, channel, due::text as due, status,
+            case when done_at is null then null else (done_at at time zone $1)::date::text end as done_on
+     from tasks where enrollment_id = any($2::int[]) order by enrollment_id, step`, [timeZone, ens.map((e) => e.id)]);
+
+  const items = ens.map((e): EveningItem => {
+    const ts = tasks.filter((t) => t.enrollment_id === e.id);
+    const today_ = ts.filter((t) => t.done_on === today);
+    const sentToday = today_.filter((t) => t.status === "done").map((t) => t.channel);
+    const openAll = e.status === "active" ? ts.filter((t) => t.status === "open") : [];
+    const step = (t: (typeof ts)[number]): EveningStep => ({ step: t.step, channel: t.channel, due: t.due });
+    return {
+      projectId: e.project_id,
+      project: e.name,
+      stage: e.crm_stage,
+      person: e.contact_name ?? (e.x ? `@${e.x}` : e.email ?? e.telegram ?? e.github ?? null),
+      sequence: e.sequence_name,
+      done: ts.filter((t) => t.status === "done" || t.status === "skipped").length,
+      total: ts[0]?.steps_total ?? ts.length,
+      sentToday,
+      skippedToday: today_.filter((t) => t.status === "skipped").length,
+      repliedToday: e.replied_today,
+      finishedToday: e.status === "done" && today_.length > 0,
+      open: openAll.filter((t) => t.due <= today).map(step),
+      next: openAll.find((t) => t.due > today) ? step(openAll.find((t) => t.due > today)!) : null,
+    };
+  });
+  return { today, tomorrow, items };
+}
+
+const dayMonth = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" });
+const weekday = (d: string) => new Date(`${d}T00:00:00Z`).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+const channelName = (c: string) => CHANNEL_LABELS[c as keyof typeof CHANNEL_LABELS] ?? c;
+const listOf = (xs: string[]) => (xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs.at(-1)}`);
+
+export function eveningCounts(d: EveningData) {
+  return {
+    sequences: d.items.length,
+    sent: d.items.reduce((n, i) => n + i.sentToday.length, 0),
+    replies: d.items.filter((i) => i.repliedToday).length,
+    stillOpen: d.items.reduce((n, i) => n + i.open.length, 0),
+    tomorrow: d.items.filter((i) => i.next?.due === d.tomorrow).length,
+  };
+}
+
+/** The evening update as Telegram HTML, grouped by CRM stage. */
+export function formatEvening(d: EveningData, dashboardUrl?: string | null): string {
+  const base = dashboardUrl?.replace(/\/$/, "");
+  const link = (id: number, name: string) => (base ? `<a href="${base}/?lead=${id}">${esc(name)}</a>` : `<b>${esc(name)}</b>`);
+  const c = eveningCounts(d);
+  const out: string[] = [`🌙 <b>Outreach update</b> · ${weekday(d.today)}`];
+  out.push([
+    `Today: ${c.sent} sent`,
+    c.replies ? `${c.replies} ${c.replies === 1 ? "reply" : "replies"}` : null,
+    c.stillOpen ? `${c.stillOpen} still to send` : null,
+  ].filter(Boolean).join(" · ") + `\nTomorrow: ${c.tomorrow} ${c.tomorrow === 1 ? "step" : "steps"}`);
+
+  for (const stage of STAGE_ORDER) {
+    const group = d.items.filter((i) => i.stage === stage);
+    if (!group.length) continue;
+    out.push(`\n<b>${CRM_LABELS[stage]}</b> (${group.length})`);
+    for (const i of group) {
+      const notes: string[] = [];
+      if (i.repliedToday) notes.push("✅ Replied today, sequence stopped");
+      if (i.sentToday.length) notes.push(`Sent ${listOf(i.sentToday.map(channelName))} today`);
+      if (i.skippedToday) notes.push(`skipped ${i.skippedToday}`);
+      if (i.finishedToday) notes.push("🏁 Last step sent, no reply yet: decide what's next");
+      const first = i.open[0];
+      if (first) {
+        const when = first.due < d.today ? ` (was due ${dayMonth(first.due)})` : " (due today)";
+        notes.push(i.open.length === 1
+          ? `⏳ Still to send: ${channelName(first.channel)}${when}`
+          : `⏳ ${i.open.length} steps behind, oldest ${channelName(first.channel)}${when}`);
+      }
+      if (i.next) notes.push(`${notes.length ? "then" : "Next:"} ${channelName(i.next.channel)} ${i.next.due === d.tomorrow ? "tomorrow" : weekday(i.next.due)}`);
+      if (!notes.length) notes.push("waiting");
+      out.push(`• ${link(i.projectId, i.project)}${i.person ? ` · ${esc(i.person)}` : ""} · ${i.done}/${i.total}\n  ${esc(notes.join(" · "))}`);
+    }
+  }
+  if (base) out.push(`\n<a href="${base}/outreach">Open Outreach</a>`);
+
+  let text = out.join("\n");
+  while (text.length > MAX && out.length > 3) {
+    out.splice(out.length - 2, 1);
+    text = `${out.join("\n")}\n…(cut to fit Telegram)`;
+  }
+  return text;
+}
+
+export async function markEveningSent(at: Date, counts: { sequences: number; sent: number; replies: number }) {
+  const conn = await db();
+  const value: EveningState = { lastAt: at.toISOString(), ...counts };
+  await conn.query(`insert into settings (key, value) values ('digest_evening', $1::jsonb) on conflict (key) do update set value = excluded.value`, [JSON.stringify(value)]);
+}
+
+export async function eveningState(): Promise<EveningState | null> {
+  const conn = await db();
+  const [row] = await conn.query<{ value: EveningState }>(`select value from settings where key = 'digest_evening'`);
+  return row?.value?.lastAt ? row.value : null;
 }
 
 /* ---------------------------------------------------------------- sending */

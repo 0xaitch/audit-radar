@@ -3,6 +3,7 @@ import { db } from "./db.ts";
 import { DEFAULT_RUBRIC, type Band, type Factor, type RubricSettings } from "./rubric.ts";
 import { HEXENS_PROFILE } from "./hexens.ts";
 import type { SlimReport } from "./copilot.ts";
+import { normalizeSchedule, type Schedule, type Slot, type SlotState } from "./schedule.ts";
 
 /* ---------------------------------------------------------------- types */
 
@@ -125,6 +126,33 @@ export async function getSettings(): Promise<AppSettings> {
 export async function setSetting<K extends keyof AppSettings>(key: K, value: AppSettings[K]): Promise<void> {
   const conn = await db();
   await conn.query(`insert into settings (key, value) values ($1, $2::jsonb) on conflict (key) do update set value = excluded.value`, [key, JSON.stringify(value)]);
+}
+
+/* ---------------------------------------------------------------- schedule */
+
+export async function getSchedule(): Promise<Schedule> {
+  const conn = await db();
+  const [row] = await conn.query<{ value: Partial<Schedule> }>(`select value from settings where key = 'schedule'`);
+  return normalizeSchedule(row?.value);
+}
+
+export async function saveSchedule(s: Schedule): Promise<void> {
+  const conn = await db();
+  await conn.query(`insert into settings (key, value) values ('schedule', $1::jsonb) on conflict (key) do update set value = excluded.value`, [JSON.stringify(normalizeSchedule(s))]);
+}
+
+export async function getSlotState(): Promise<SlotState> {
+  const conn = await db();
+  const [row] = await conn.query<{ value: SlotState }>(`select value from settings where key = 'slots'`);
+  return row?.value ?? {};
+}
+
+/** Records that a slot ran for a local date; merged in, so two slots marked at once don't clobber each other. */
+export async function markSlot(slot: Slot, date: string): Promise<void> {
+  const conn = await db();
+  await conn.query(
+    `insert into settings (key, value) values ('slots', $1::jsonb) on conflict (key) do update set value = settings.value || excluded.value`,
+    [JSON.stringify({ [slot]: date })]);
 }
 
 /* ---------------------------------------------------------------- reads */

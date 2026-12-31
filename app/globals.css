@@ -132,6 +132,9 @@ kbd {
 .tg-line { display: flex; align-items: flex-start; gap: 8px; }
 .tg-line .dot { margin-top: 6px; }
 .tg-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.schedule { display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); }
+.schedule-times { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+@media (max-width: 480px) { .schedule-times { grid-template-columns: minmax(0, 1fr); } }
 #telegram { scroll-margin-top: 72px; }
 h3.with-icon { display: inline-flex; align-items: center; gap: 7px; }
 

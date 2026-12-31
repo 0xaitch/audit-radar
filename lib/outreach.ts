@@ -205,15 +205,16 @@ export interface DueTask extends TaskRow {
   basis: DraftBasis | null;
 }
 
-export async function tasksDue(horizonDays = 0): Promise<DueTask[]> {
+/** Open steps due by `today` (the user's local date; the database's date if not given) plus horizonDays. */
+export async function tasksDue(horizonDays = 0, today?: string): Promise<DueTask[]> {
   const conn = await db();
   return conn.query<DueTask>(
     `select t.*, e.project_id, p.name as project_name, e.sequence_name, e.status as enrollment_status, e.basis,
             c.name as contact_name, c.role as contact_role, c.x, c.email, c.telegram, c.github
      from tasks t join enrollments e on e.id = t.enrollment_id join projects p on p.id = e.project_id
      left join contacts c on c.id = e.contact_id
-     where t.status = 'open' and e.status = 'active' and t.due <= current_date + $1::int
-     order by t.due, t.id`, [horizonDays]);
+     where t.status = 'open' and e.status = 'active' and t.due <= coalesce($2::date, current_date) + $1::int
+     order by t.due, t.id`, [horizonDays, today ?? null]);
 }
 
 export async function completeTask(taskId: number, outcome: "done" | "skipped", body?: string) {

@@ -7,13 +7,14 @@ import { COOKIE, issue, passwordMatches, safeNext } from "@/lib/auth.ts";
 import { assertUser } from "@/lib/session.ts";
 import { db } from "@/lib/db.ts";
 import {
-  CRM_LABELS, CRM_STAGES, getSettings, logActivity, projectDetail, setSetting, upsertContacts,
+  CRM_LABELS, CRM_STAGES, getSchedule, getSettings, logActivity, projectDetail, saveSchedule, setSetting, upsertContacts,
   type AppSettings, type Channel, type CrmStage, type SequenceStep,
 } from "@/lib/store.ts";
 import { rescore, rescoreAll } from "@/lib/scoring.ts";
 import { scanProject } from "@/lib/scanning.ts";
 import { completeTask, enroll, markReplied, stopEnrollment } from "@/lib/outreach.ts";
 import { DEFAULT_RUBRIC, type RubricSettings } from "@/lib/rubric.ts";
+import { isSlotTime, isTimeZone, type Schedule } from "@/lib/schedule.ts";
 
 /* ---------------------------------------------------------------- login */
 
@@ -224,4 +225,35 @@ export async function saveSettings(patch: { rubric?: Partial<RubricSettings>; se
     await rescoreAll(s.rubric, s.extraClients, s.extraIncumbents);
   }
   refresh();
+}
+
+/* ---------------------------------------------------------------- schedule */
+
+/** Called by the dashboard with the browser's time zone; saved only while Settings says to follow the browser. */
+export async function syncTimeZone(timeZone: string): Promise<{ changed: boolean }> {
+  await assertUser();
+  if (!isTimeZone(timeZone)) return { changed: false };
+  const s = await getSchedule();
+  if (!s.followBrowser || s.timeZone === timeZone) return { changed: false };
+  await saveSchedule({ ...s, timeZone });
+  return { changed: true };
+}
+
+export async function saveScheduleSettings(patch: Partial<Schedule>): Promise<Schedule> {
+  await assertUser();
+  const s = await getSchedule();
+  if (patch.timeZone !== undefined && !isTimeZone(patch.timeZone)) throw new Error("That isn't a time zone.");
+  for (const k of ["collectAt", "morningAt", "eveningAt"] as const) {
+    if (patch[k] !== undefined && !isSlotTime(patch[k])) throw new Error("Pick a time on the hour or half hour.");
+  }
+  const next: Schedule = {
+    timeZone: patch.timeZone ?? s.timeZone,
+    followBrowser: typeof patch.followBrowser === "boolean" ? patch.followBrowser : s.followBrowser,
+    collectAt: patch.collectAt ?? s.collectAt,
+    morningAt: patch.morningAt ?? s.morningAt,
+    eveningAt: patch.eveningAt ?? s.eveningAt,
+  };
+  await saveSchedule(next);
+  refresh();
+  return next;
 }

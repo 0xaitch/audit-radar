@@ -19,7 +19,8 @@ flowchart LR
     WS[Project websites<br/>security.txt, team channels]
   end
 
-  subgraph Daily["GitHub Actions · daily 05:17 UTC"]
+  subgraph Daily["GitHub Actions · wakes every 30 min, runs on your local schedule"]
+    T[scripts/tick.ts<br/>what is due now?]
     C[Collector<br/>scripts/collect.ts]
   end
 
@@ -32,7 +33,7 @@ flowchart LR
   end
 
   CP[security-gtm-copilot<br/>/api/analyze]
-  TG[Telegram bot<br/>daily digest]
+  TG[Telegram bot<br/>morning digest · evening update]
 
   LL --> C
   GH --> C
@@ -42,7 +43,8 @@ flowchart LR
   WS --> C
   C -->|score, diff, save| DB
   C -->|up to 10 auto scans| CP
-  C -->|digest after each run| TG
+  T -->|collector time| C
+  T -->|7am · 7pm| TG
   CP -->|report, people, funding| DB
   DB <--> UI
   UI -->|Scan button| CP
@@ -64,7 +66,13 @@ The collector and the dashboard share the same code in `lib/`. The collector wri
 
 ## 1. Daily collection
 
-`.github/workflows/collect.yml` runs `node scripts/collect.ts` every day at 05:17 UTC. (Off the hour, because GitHub delays on-the-hour schedules.) It can also be started from **Actions → Collect leads → Run workflow**, with a different number of scans. A run takes about 5–15 minutes; the logic lives in `lib/collect.ts`.
+`.github/workflows/collect.yml` runs `node scripts/collect.ts` once a day at the collector time set in Settings (default 5am in your time zone). It can also be started from **Actions → Collect leads → Run workflow**, with a different number of scans; a manual run always collects.
+
+**The schedule** (`lib/schedule.ts`, `scripts/tick.ts`). GitHub's scheduler only knows UTC and often starts runs late, so the workflow wakes every 30 minutes (at :04 and :34, off the hour because on-the-hour schedules are delayed most). Each wake-up first runs `scripts/tick.ts`, which reads the schedule and says what's due now in your time zone: the collector, the morning digest (default 7am) or the evening outreach update (default 7pm). Each runs once per local day, at the first wake-up after its time. One missed by more than 3 hours is skipped rather than sent late. Most wake-ups do nothing and finish in under a minute; Actions minutes are free for a public repo.
+- **Time zone:** Telegram doesn't tell a bot where you are, so the dashboard does. Each time it's opened it sends the browser's time zone (`TimeZoneSync` in `nav.tsx`), which is saved while Settings says *Follow this browser*. Pick a zone there to pin it instead. Summer time is handled by the zone itself.
+- **Times:** Settings → Telegram digest sets the collector, morning and evening times, on the hour or half hour. Set the collector before the morning digest so the digest covers that day's run.
+- **Records:** the schedule is the `schedule` setting; the local date each slot last ran is `slots`. The collector is marked as run before it starts, so a failing collector is tried once a day, not every half hour; its failure reaches you in the next digest. The messages mark themselves once sent.
+- **"Today"** on the dashboard and in the messages is your local date, so steps due "today" match your calendar. A run takes about 5–15 minutes; the logic lives in `lib/collect.ts`.
 
 **Step 1: gather candidates and signals.** These sources are fetched in parallel:
 - **DefiLlama** `/protocols` (`lib/sources/defillama.ts`): every listed protocol with a GitHub org, TVL, 7-day TVL change, chains, category, the audit links it lists, and whether it is a fork. Protocols are grouped by GitHub owner.
@@ -110,13 +118,17 @@ Each person gets a confidence: **strong** for a founder or lead tied to the proj
 
 **Step 6: automatic scans.** Up to `AUTO_SCANS` (default 10) of the best leads are sent to the copilot for a full scan: growth, emerging or scaling bands, score 45 or more, not scanned in the last 30 days. See [Scans](#3-scans-through-the-copilot).
 
-**Step 7: the Telegram digest.** A second workflow step, `node scripts/digest.ts` (`lib/digest.ts`), sends one message to your Telegram through a bot you own:
+**Step 7: the Telegram messages.** Your bot, [@auditradarbot](https://t.me/auditradarbot), sends two messages a day (`scripts/digest.ts`, `lib/digest.ts`).
+
+The **morning digest**, at the morning time:
 - leads with significant changes since the last digest, exploits, new bounties and new deploys first, each with what changed and a link that opens it in the dashboard (`/?lead=<id>`);
 - outreach steps due today or overdue, with platform, person and step;
 - CRM next steps that are due;
 - one line on the run, or a warning at the top if the run failed.
 
-It goes out after every scheduled run and after a manual run with *send_digest* ticked. It runs even when collection fails, so failures reach you. Without the Telegram secrets it is skipped quietly. `node scripts/digest.ts --dry` prints it instead of sending.
+The **evening update** (`--evening`), at the evening time, lists every running sequence, and any that got a reply or finished that day, grouped by the lead's CRM stage (Proposal, In talks, Contacted, Researching, New). For each it gives the person, steps done (e.g. 2/4) and a note on the day: sent today, replied, still to send (or how many steps behind), the last step gone out with no reply yet, and what's next. A summary line counts today's sends and replies and tomorrow's steps. Nothing is sent on a day with no sequence running or touched.
+
+Both run even when collection fails, so failures reach you. Without the Telegram secrets they are skipped quietly. To send one by hand, run the workflow and pick *morning* or *evening* under "Telegram message to send". `node scripts/digest.ts --dry` (add `--evening` for the evening one) prints it instead of sending.
 
 ---
 
@@ -186,7 +198,7 @@ A Next.js 16 app (`app/`). Pages are rendered on the server from the database. C
 
 **Outreach** (`app/(app)/outreach/page.tsx`, `outreach.tsx`): the steps due today with their drafts filled in, the next 14 days, running sequences, and the sequence templates editor. In the editor, the **Insert field** buttons put a placeholder such as `{{project}}` at the cursor; hovering one says what it fills in.
 
-**Settings** (`settings.tsx`): the stage rubric (saving re-scores every lead), your outreach sign-off, the firm profile used for scans, extra clients and incumbents, passkeys, the Telegram digest and recent collector runs. The digest card says when the bot last sent and what (`digestState` in `lib/digest.ts`), what each digest holds, and how to send one by hand. The bot is [@auditradarbot](https://t.me/auditradarbot) (`TELEGRAM_BOT` in `lib/channels.ts`); the Telegram icon in the top bar opens it, and its dot is green when a digest went out in the last 26 hours.
+**Settings** (`settings.tsx`): the stage rubric (saving re-scores every lead), your outreach sign-off, the firm profile used for scans, extra clients and incumbents, passkeys, the Telegram digest and recent collector runs. The digest card says when each message last went out and what it held (`digestState`, `eveningState` in `lib/digest.ts`), sets your time zone and the collector, morning and evening times, and says how to send one by hand. The bot is [@auditradarbot](https://t.me/auditradarbot) (`TELEGRAM_BOT` in `lib/channels.ts`); the Telegram icon in the top bar opens it, and its dot is green when a digest went out in the last 26 hours.
 
 The look is dark by default, with a light theme from the sun/moon button. The choice is kept in the `ar_theme` cookie.
 
@@ -252,9 +264,10 @@ Neon Postgres in production. Locally, with no `DATABASE_URL`, an embedded PGlite
 ## 8. Code map
 
 ```
-.github/workflows/collect.yml   daily collector job
+.github/workflows/collect.yml   wakes every 30 minutes: collector and Telegram messages on your schedule
+scripts/tick.ts                 what's due now in your time zone (collect, morning, evening)
 scripts/collect.ts              collector entry point (npm run collect)
-scripts/digest.ts               Telegram digest (npm run digest; --dry to print, --chats to find your chat id)
+scripts/digest.ts               Telegram messages (npm run digest; --evening for the evening update, --dry to print, --chats to find your chat id)
 scripts/migrate.ts              apply migrations (npm run migrate)
 proxy.ts                        login gate for every page
 
@@ -265,7 +278,8 @@ lib/
   sources/bounties.ts           Immunefi and Cantina bounties and contests
   sources/site.ts               team channels from a project's homepage and security.txt
   signals.ts                    bounty, exploit, new-code and deploy matching; suggested people
-  digest.ts                     the daily Telegram digest: gather, format, send
+  digest.ts                     the Telegram messages: gather, format, send
+  schedule.ts                   local times: time zone, slot times, what's due (pure, safe in the browser)
   rubric.ts, scoring.ts         bands, score parts, re-scoring
   hexens.ts                     Hexens client list, incumbents, firm profile for scans
   names.ts                      name normalising for matching projects across sources
@@ -328,7 +342,8 @@ Copy `.env.example` to `.env.local` and fill in what you need. For local use, `D
 2. Open your new bot and press **Start**, so it is allowed to message you.
 3. Find your chat id: `TELEGRAM_BOT_TOKEN=<token> node scripts/digest.ts --chats`.
 4. Add three repository secrets (`gh secret set NAME`, or Settings → Secrets → Actions): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHAT_ID` and `DASHBOARD_URL`.
-5. Test it: **Actions → Collect leads → Run workflow** with *send_digest* ticked and scans set to 0.
+5. Test it: **Actions → Collect leads → Run workflow** with *morning* picked under "Telegram message to send" and scans set to 0.
+6. Open the dashboard once, so it learns your time zone (Settings → Telegram digest shows it).
 
 **Deploying.** The dashboard is deployed with `vercel deploy --prod` from this folder; the Vercel project uses the Next.js preset (`vercel.json`). The collector needs no deploy step, because GitHub Actions runs the code on `master`.
 
@@ -341,6 +356,7 @@ Everything runs on free tiers: GitHub Actions on a public repo, Vercel Hobby (pe
 - **GitHub:** the Action's built-in token allows 1,000 GraphQL points an hour; a 150-owner read uses about 60. Search is limited to 30 requests a minute; discovery makes about a dozen per run.
 - **DefiLlama:** only free endpoints. Funding rounds (a paid endpoint) come from copilot scans instead.
 - **Immunefi, Cantina, websites:** free public pages, read once a day; project websites at most once a month each.
-- **Telegram:** the Bot API is free; one message a day.
+- **Telegram:** the Bot API is free; two messages a day.
+- **Actions:** 48 short wake-ups a day, free for a public repo.
 - **Contributor profiles:** about one GraphQL point per 40 people. Profile emails need a token scope the Action's token doesn't have, so emails come from commits on the project's domain, websites and `security.txt`.
 - **Scans** each take 10–60 seconds of the copilot's time. Ten a day keeps it well within its free hosting.

@@ -1,20 +1,21 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import type { AppSettings } from "@/lib/store.ts";
 import { BANDS, DEFAULT_RUBRIC, type RubricSettings } from "@/lib/rubric.ts";
-import { saveSettings } from "../actions.ts";
+import { saveScheduleSettings, saveSettings } from "../actions.ts";
 import { ago, money } from "./format.ts";
 import { toast } from "./toast.tsx";
 import { Passkeys } from "./passkeys.tsx";
 import type { Passkey } from "@/lib/passkeys.ts";
-import type { DigestState } from "@/lib/digest.ts";
+import type { DigestState, EveningState } from "@/lib/digest.ts";
+import { HALF_HOURS, clockLabel, type Schedule } from "@/lib/schedule.ts";
 import { TELEGRAM_BOT, TELEGRAM_BOT_URL } from "@/lib/channels.ts";
 import { External, Telegram } from "./icons.tsx";
 
 type Run = { id: number; started_at: string; finished_at: string | null; stats: Record<string, number>; error: string | null };
 
-export function SettingsForms({ settings, builtInClients, builtInIncumbents, runs, passkeys, digest, digestStatus }: { settings: AppSettings; builtInClients: number; builtInIncumbents: string[]; runs: Run[]; passkeys: Passkey[]; digest: DigestState | null; digestStatus: "good" | "bad" | "idle" }) {
+export function SettingsForms({ settings, builtInClients, builtInIncumbents, runs, passkeys, digest, digestStatus, evening, schedule }: { settings: AppSettings; builtInClients: number; builtInIncumbents: string[]; runs: Run[]; passkeys: Passkey[]; digest: DigestState | null; digestStatus: "good" | "bad" | "idle"; evening: EveningState | null; schedule: Schedule }) {
   return (
     <>
       <div className="page-head">
@@ -32,7 +33,7 @@ export function SettingsForms({ settings, builtInClients, builtInIncumbents, run
           <Passkeys initial={passkeys} />
           <Firm initial={settings.firm} />
           <Lists clients={settings.extraClients} incumbents={settings.extraIncumbents} builtInClients={builtInClients} builtInIncumbents={builtInIncumbents} />
-          <TelegramDigest state={digest} status={digestStatus} />
+          <TelegramDigest state={digest} status={digestStatus} evening={evening} schedule={schedule} />
           <Runs runs={runs} />
         </div>
       </div>
@@ -159,31 +160,103 @@ function Lists({ clients, incumbents, builtInClients, builtInIncumbents }: { cli
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? "" : "s"}`;
 
-function TelegramDigest({ state, status }: { state: DigestState | null; status: "good" | "bad" | "idle" }) {
+function TelegramDigest({ state, status, evening, schedule }: { state: DigestState | null; status: "good" | "bad" | "idle"; evening: EveningState | null; schedule: Schedule }) {
   const counts = state && state.leads !== undefined
     ? `: ${plural(state.leads, "changed lead")}, ${plural(state.tasks ?? 0, "outreach step")}, ${plural(state.steps ?? 0, "next step")}`
     : "";
+  const eveningCounts = evening && evening.sequences !== undefined
+    ? `: ${plural(evening.sequences, "sequence")}, ${evening.sent ?? 0} sent, ${plural(evening.replies ?? 0, "reply").replace("replys", "replies")}`
+    : "";
   return (
     <div className="card" id="telegram">
-      <div className="card-head"><h3 className="with-icon"><Telegram /> Telegram digest</h3><span className="help">Daily after the collector</span></div>
+      <div className="card-head"><h3 className="with-icon"><Telegram /> Telegram digest</h3><span className="help">{clockLabel(schedule.morningAt)} and {clockLabel(schedule.eveningAt)}, your time</span></div>
       <div className="card-body tg-card">
         <div className="tg-line">
           <span className={`dot ${status}`} />
-          {!state ? "Not sent yet." : status === "good" ? `Sent ${ago(state.lastAt)}${counts}.` : `Last sent ${ago(state.lastAt)}${counts}. Today's hasn't gone out: check the Collect workflow.`}
+          <span><b>Morning digest</b> · {!state ? "not sent yet." : status === "good" ? `sent ${ago(state.lastAt)}${counts}.` : `last sent ${ago(state.lastAt)}${counts}. Today's hasn't gone out: check the Collect workflow.`}</span>
         </div>
-        <p className="help">Each morning after the 05:17 UTC collector run, @{TELEGRAM_BOT} sends you one message with:</p>
+        <div className="tg-line">
+          <span className={`dot ${evening ? "good" : "idle"}`} />
+          <span><b>Evening update</b> · {evening ? `sent ${ago(evening.lastAt)}${eveningCounts}.` : "not sent yet."}</span>
+        </div>
+
+        <ScheduleForm initial={schedule} />
+
+        <p className="help" style={{ marginTop: 4 }}>The <b>morning digest</b> (after the collector) has:</p>
         <ul className="list">
           <li>leads with an important change since the last digest, a competitor's audit of a lead you're working first;</li>
           <li>outreach steps due today;</li>
           <li>next steps that have come due.</li>
         </ul>
-        <p className="help">Lead names open the lead here. To send one now, run the Collect workflow by hand and tick "Send the Telegram digest". The bot's token and chat are GitHub secrets (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID).</p>
+        <p className="help">The <b>evening update</b> lists your running sequences by stage (Proposal, In talks, Contacted, Researching): what went out today, replies, what's still to send and what's next. It isn't sent on days with no sequence running.</p>
+        <p className="help">Lead names open the lead here. To send one now, run the Collect workflow by hand and pick a message under "Telegram message to send". The bot's token and chat are GitHub secrets (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID).</p>
         <div className="tg-actions">
           <a className="btn sm" href={TELEGRAM_BOT_URL} target="_blank" rel="noreferrer"><Telegram size={13} /> Open @{TELEGRAM_BOT}</a>
           <a className="btn ghost sm" href="https://github.com/0xaitch/audit-radar/actions/workflows/collect.yml" target="_blank" rel="noreferrer">Open the workflow <External size={12} /></a>
         </div>
       </div>
     </div>
+  );
+}
+
+const FOLLOW = "__browser";
+
+/** Time zone and the three daily times. Times are half-hourly, matching the workflow's wake-ups. */
+function ScheduleForm({ initial }: { initial: Schedule }) {
+  const [s, setS] = useState(initial);
+  const [browserTz, setBrowserTz] = useState<string | null>(null);
+  const [zones, setZones] = useState<string[]>([initial.timeZone]);
+  const [pending, start] = useTransition();
+  useEffect(() => {
+    setBrowserTz(Intl.DateTimeFormat().resolvedOptions().timeZone);
+    const all = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
+    setZones([...new Set(["UTC", initial.timeZone, ...all])].sort());
+  }, [initial.timeZone]);
+  const dirty = JSON.stringify(s) !== JSON.stringify(initial);
+  const zone = s.followBrowser && browserTz ? browserTz : s.timeZone;
+  const [now, setNow] = useState<string | null>(null);
+  useEffect(() => {
+    const tick = () => setNow(new Date().toLocaleTimeString([], { timeZone: zone, hour: "numeric", minute: "2-digit" }));
+    tick();
+    const t = setInterval(tick, 30_000);
+    return () => clearInterval(t);
+  }, [zone]);
+  const time = (key: "collectAt" | "morningAt" | "eveningAt", label: string) => (
+    <div className="field">
+      <label htmlFor={`sched-${key}`}>{label}</label>
+      <select id={`sched-${key}`} className="select" value={s[key]} onChange={(e) => setS({ ...s, [key]: e.target.value })}>
+        {HALF_HOURS.map((h) => <option key={h} value={h}>{clockLabel(h)}</option>)}
+      </select>
+    </div>
+  );
+  return (
+    <form className="schedule" onSubmit={(e) => {
+      e.preventDefault();
+      start(async () => {
+        try {
+          const saved = await saveScheduleSettings({ ...s, timeZone: zone });
+          setS(saved);
+          toast("Schedule saved");
+        } catch (err) { toast((err as Error).message, true); }
+      });
+    }}>
+      <div className="field">
+        <label htmlFor="sched-tz">Time zone</label>
+        <select id="sched-tz" className="select" value={s.followBrowser ? FOLLOW : s.timeZone}
+          onChange={(e) => setS(e.target.value === FOLLOW ? { ...s, followBrowser: true, timeZone: browserTz ?? s.timeZone } : { ...s, followBrowser: false, timeZone: e.target.value })}>
+          <option value={FOLLOW}>Follow this browser{browserTz ? ` (${browserTz.replace(/_/g, " ")})` : ""}</option>
+          {zones.map((z) => <option key={z} value={z}>{z.replace(/_/g, " ")}</option>)}
+        </select>
+        <span className="help">{now ? `It's ${now} there now. ` : ""}{s.followBrowser ? "Updates when you open the dashboard somewhere new." : "Pinned: opening the dashboard elsewhere won't change it."}</span>
+      </div>
+      <div className="schedule-times">
+        {time("collectAt", "Collector")}
+        {time("morningAt", "Morning digest")}
+        {time("eveningAt", "Evening update")}
+      </div>
+      <span className="help">Messages arrive within about half an hour of these times: GitHub starts scheduled runs a little late. Set the collector before the morning digest so it covers that day's run.</span>
+      <div><button className="btn primary sm" disabled={!dirty || pending}>{pending ? <span className="spinner" /> : null} Save schedule</button></div>
+    </form>
   );
 }
 

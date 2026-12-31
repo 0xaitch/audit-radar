@@ -1,10 +1,11 @@
 import { requireUser } from "@/lib/session.ts";
-import { lastRun } from "@/lib/store.ts";
+import { getSchedule, lastRun } from "@/lib/store.ts";
+import { localDate } from "@/lib/schedule.ts";
 import { tasksDue } from "@/lib/outreach.ts";
 import { digestHealth, digestState } from "@/lib/digest.ts";
 import { TELEGRAM_BOT, TELEGRAM_BOT_URL } from "@/lib/channels.ts";
 import { logout } from "../actions.ts";
-import { Nav } from "../_components/nav.tsx";
+import { Nav, TimeZoneSync } from "../_components/nav.tsx";
 import { Logo, Logout, Telegram } from "../_components/icons.tsx";
 import { ago } from "../_components/format.ts";
 import { Toaster } from "../_components/toast.tsx";
@@ -15,7 +16,8 @@ export const dynamic = "force-dynamic";
 
 export default async function AppLayout({ children }: { children: React.ReactNode }) {
   await requireUser();
-  const [run, due, jar, digest] = await Promise.all([lastRun(), tasksDue(0), cookies(), digestState()]);
+  const schedule = await getSchedule();
+  const [run, due, jar, digest] = await Promise.all([lastRun(), tasksDue(0, localDate(schedule.timeZone)), cookies(), digestState()]);
   const tg = digestHealth(digest);
   const tgStatus = !digest ? "not sent yet" : tg === "good" ? `sent ${ago(digest.lastAt)}` : `last sent ${ago(digest.lastAt)}, check the Collect workflow`;
   const tgLabel = `Open @${TELEGRAM_BOT} in Telegram · digest ${tgStatus}`;
@@ -46,6 +48,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </form>
       </header>
       {children}
+      <TimeZoneSync saved={schedule.timeZone} follow={schedule.followBrowser} />
       <Toaster />
     </>
   );

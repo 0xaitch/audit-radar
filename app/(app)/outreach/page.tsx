@@ -1,6 +1,7 @@
 import { db } from "@/lib/db.ts";
 import { ensureDefaultSequences, tasksDue } from "@/lib/outreach.ts";
-import type { SequenceRow } from "@/lib/store.ts";
+import { getSchedule, type SequenceRow } from "@/lib/store.ts";
+import { localDate } from "@/lib/schedule.ts";
 import { OutreachBoard, type ActiveEnrollment } from "../../_components/outreach.tsx";
 
 export const dynamic = "force-dynamic";
@@ -9,9 +10,10 @@ export const metadata = { title: "Outreach" };
 export default async function OutreachPage() {
   await ensureDefaultSequences();
   const conn = await db();
+  const today = localDate((await getSchedule()).timeZone);
   const [due, upcoming, sequences, active] = await Promise.all([
-    tasksDue(0),
-    tasksDue(14),
+    tasksDue(0, today),
+    tasksDue(14, today),
     conn.query<SequenceRow>(`select * from sequences order by id`),
     conn.query<ActiveEnrollment>(
       `select e.id, e.project_id, p.name as project_name, e.sequence_name, e.started_on, c.name as contact_name,
